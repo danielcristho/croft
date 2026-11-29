@@ -2,7 +2,7 @@
 
 import argparse
 
-from experiment import calibrate_scaler, compare, gpu, prometheus, records, web, scaler
+from experiment import calibrate_scaler, collectors, compare, gpu, overhead, prometheus, records, web, scaler
 from experiment.apps import APPS
 from experiment.profiles import PROFILES
 
@@ -53,6 +53,16 @@ def main() -> None:
     compare_args = suites.add_parser("compare", help="score burst runs per arm, the HPA alone against the HPA with croft scale")
     compare_args.add_argument("--prefix", nargs="+", default=[], help="run id prefixes to score; default every burst run")
 
+    overhead_args = suites.add_parser("overhead", help="what the collector costs one pinned frontend: current, old and no collector on its node (#71)")
+    overhead_args.add_argument("--app", choices=sorted(APPS), required=True)
+    overhead_args.add_argument("--node", required=True, help="the node whose collector changes; the frontend is pinned to it")
+    overhead_args.add_argument("--prefix", default="ov", help="run id prefix; runs already in data/overhead/runs.jsonl are skipped")
+    overhead_args.add_argument("--arms", nargs="+", choices=collectors.ARMS, default=list(collectors.ARMS))
+    overhead_args.add_argument("--reps", type=int, default=3)
+    overhead_args.add_argument("--levels", nargs="+", type=int, default=[10, 15], help="constant RPS levels, below 85%% of the limit")
+    overhead_args.add_argument("--seconds", type=int, default=120, help="seconds per level; the first 20 settle")
+    overhead_args.add_argument("--old-image", default="croft-collector:pre52", help="the collector before #52, loaded on the node")
+
     timeline_args = suites.add_parser("timeline", help="add the pods a scale-down deleted to the timeline.json of burst runs, from Prometheus")
     timeline_args.add_argument("--prefix", nargs="+", required=True, help="run id prefixes; Prometheus keeps 10 days")
 
@@ -82,6 +92,9 @@ def main() -> None:
     elif args.suite == "gpu":
         lock = None if args.dry_run else records.hold_lock()
         gpu.run(args.only, args.reps, args.seconds, args.cooldown, args.seed, args.node, args.dry_run)
+    elif args.suite == "overhead":
+        lock = records.hold_lock()
+        overhead.run(APPS[args.app], args.node, args.prefix, args.arms, args.reps, args.levels, args.seconds, args.old_image)
     elif args.suite == "calibrate-scaler":
         lock = records.hold_lock()
         calibrate_scaler.run(APPS[args.app], args.levels, args.seconds, args.node, args.mix, args.target)

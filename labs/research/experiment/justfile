@@ -154,6 +154,14 @@ loadmap prefix="lm-":
 calibrate app levels="20 50 100" seconds="75":
     uv run run.py calibrate-scaler --app {{ app }} --node {{ node }} --levels {{ levels }} --seconds {{ seconds }}
 
+# What the collector costs one pinned frontend (#71): current, old and no collector on the node, interleaved (about 1 h).
+overhead app reps="3" old="croft-collector:pre52":
+    uv run run.py overhead --app {{ app }} --node {{ node }} --reps {{ reps }} --old-image {{ old }}
+
+# CPU per answered request and node CPU of the overhead runs whose id starts with prefix, per app, level and arm.
+overhead-check prefix="ov":
+    @python3 -m experiment.overhead summary {{ prefix }}
+
 # Apply the Grafana dashboard and the croft collector scrape it reads, then print its URL.
 monitoring:
     kubectl apply -k workloads/monitoring

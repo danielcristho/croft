@@ -48,6 +48,7 @@ Four suites are included.
 | `gpu` | `train-cnn`, `train-transformer`, `infer-batch-cnn`, `infer-generate-lm`, `serve-http`, `serve-llm-ollama` and `gpu-idle`, each a Kubernetes Job asking for one GPU | node, pod, container id, start and end from the container status |
 | `web` | an application of `apps.json` under Locust users or open-loop RPS, at fixed replicas or under an autoscaler | client latency, Prometheus series, HPA and pod events for the same window |
 | `calibrate-scaler` | one application at one pinned replica, at constant loads | syscalls and CPU per request, into `data/calibration/<app>.json` |
+| `overhead` | one pinned frontend at constant loads, with the current, an old or no collector on its node (#71) | cAdvisor CPU per answered request and node CPU, into `data/overhead/runs.jsonl` |
 | `compare` | nothing; it reads finished burst runs | one scored row per run, mean ± sd per arm |
 
 The web suite takes three kinds of load:
@@ -232,6 +233,9 @@ data/
 ├── experiment.lock
 ├── calibration/
 │   └── <app>.json               run.py calibrate-scaler
+├── overhead/
+│   ├── runs.jsonl               run.py overhead: arm, repetition, collector on the node, CPU per level
+│   └── <run>/<level>rps.csv     the load of each level
 ├── gpu/
 │   └── runs.jsonl               one line per GPU run: label, parameters, node, container id, start and end
 └── web/
