@@ -241,7 +241,7 @@ data/
         ├── locust_*.csv         Locust runs: stats, history, failures, exceptions
         ├── prometheus.csv       cpu_cores, cpu_throttled_fraction, memory_bytes, network, restarts, replicas
         ├── services.csv         role, language, CPU, throttled share, memory, restarts and replicas of every Deployment
-        ├── signals.csv          collector series of every service, per 5 s: syscalls, bytes, socket I/O, connects, CPU
+        ├── signals.csv          collector series of every service, per 5 s: syscalls, bytes, socket I/O, connects, CPU, in-flight, accept queue, PSI, throttling
         ├── timeline.json        HPA rescales, replica set changes from any scaler, pod created and Ready times
         ├── edges.csv            --mesh: request rate, success rate, p50 and p95 per caller and callee, every 5 s
         └── scaler.log           --scaler croft: croft's estimate every poll and its decisions

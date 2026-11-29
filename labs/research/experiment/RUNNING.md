@@ -433,7 +433,7 @@ data/web/<prefix>-<profile>/
 ├── endpoints.csv      the same per endpoint; one endpoint without --mix
 ├── prometheus.csv     CPU, throttled share, memory, network, restarts and replicas, every 5 s
 ├── services.csv       the same for every Deployment, with its role and language from apps.json
-├── signals.csv        collector series of every service: syscalls, bytes, socket I/O, connects, CPU
+├── signals.csv        collector series of every service: syscalls, bytes, socket I/O, connects, CPU, in-flight, accept queue, PSI, throttling
 ├── timeline.json      HPA rescales, replica set changes, pod created and Ready times
 └── scaler.log         croft arm only: croft's estimate every poll and its decisions
 ```
@@ -600,6 +600,12 @@ Rows of runs it scores again are replaced; rows of other runs stay, so scoring o
 ```sh
 uv run run.py timeline --prefix f2-hr-
 uv run run.py compare --prefix f2-hr-none- f2-hr-croft-
+```
+
+`signals.csv` of runs recorded before it held `inflight_requests`, `accept_queue`, `cpu_pressure_avg10` and `cpu_throttled_fraction` can be exported again the same way, within the same 10 days. A run Prometheus no longer keeps is skipped, so its file is not overwritten:
+
+```sh
+uv run run.py signals --prefix f2-hr-
 ```
 
 `peak_replicas`, `time_to_peak_s` and `pods_created` follow every scaling decision: the HPA's events and croft's log. kube-state-metrics is scraped every 30 s and misses a count the HPA undoes seconds after croft asked for it. Kubernetes merges an event's repeats into one with a count, so the repeats are spread evenly over its span, one per 15 s HPA sync. `replica_seconds` still comes from kube-state-metrics.

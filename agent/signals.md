@@ -48,6 +48,25 @@ and speed factors 1.000 / 0.792 / 0.597 (`data/node-speed.json`).
 capacity, not the offered load, and the replica estimate comes out low. The
 missing signal is the queue of connections waiting to be accepted.
 
+A web run's `signals.csv` holds the collector's series per service, every 5 s, in
+long form (`unix_s`, `service`, `signal`, `key`, `value`). The `signal` values:
+
+| `signal` | Collector series | `key` |
+|---|---|---|
+| `syscall_rate` | `croft_container_syscall_rate` | syscall |
+| `syscall_bytes_s`, `socket_io_s`, `connects_s` | the `_total` counters, as a rate over 15 s | syscall; direction; address:port |
+| `cpu_cores`, `runqueue_wait` | `croft_container_cpu_cores`, `croft_container_runqueue_wait` | |
+| `inflight_requests`, `accept_queue` | `croft_container_inflight_requests`, `croft_container_accept_queue` | |
+| `cpu_pressure_avg10`, `cpu_throttled_fraction` | the container cgroup's PSI and `cpu.stat` | |
+
+Zero samples are dropped, except for `inflight_requests` and `accept_queue`: a
+0 there means the collector tracks the container and nothing waits. A missing
+row means no series, such as a container with no tracked connection or no
+listener. `cpu_throttled_fraction` in `signals.csv` comes from the collector,
+while the column of the same name in `services.csv` and `prometheus.csv` comes from
+cAdvisor. Runs recorded before these four signals were added can be exported again
+while Prometheus keeps them (10 days): `uv run run.py signals --prefix <prefix>`.
+
 ## Notebooks
 
 `research/` holds the notebooks, which read datasets through `croft.dataset` from `python/`, and a
