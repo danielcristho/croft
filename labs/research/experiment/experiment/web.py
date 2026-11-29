@@ -37,7 +37,7 @@ def deploy(app: App, replicas: int | None, node: str | None = None, probes: str 
     kube.apply((app.manifests / "k8s.yaml").read_text())
     linkerd.set_mesh(app, mesh)
     for target in targets:
-        prepare(target, replicas, node, probes, hpa)
+        prepare(target, target.static_replicas(replicas), node, probes, hpa)
     wait_for_ingress(app)
 
 # prepare pins one scaled Deployment, restarts it at its replicas and, for an HPA run, gives it a new HPA.
@@ -314,6 +314,9 @@ def run_profile(app: App, prefix: str, name: str, scale: float, warmup: int, coo
     for pods_seen in recorded.values():
         containers = {**run_containers(pods_seen, deployed_ms), **containers}
     recorded_mesh = export_series(app, directory, start_ms, end_ms, mesh)
+    for target in targets[1:]:
+        prometheus.export(directory / f"prometheus{target.suffix}.csv", target.namespace, target.deployment,
+                          start_ms // 1000, end_ms // 1000)
     for target in targets:
         path = directory / f"timeline{target.suffix}.json"
         path.write_text(json.dumps(timeline(target, start_ms, deployed_ms, recorded[target.deployment]), indent=1))
@@ -334,6 +337,7 @@ def run_profile(app: App, prefix: str, name: str, scale: float, warmup: int, coo
         "probes": probes,
         "scaler": None if arm == "none" else arm,
         "targets": [target.deployment for target in targets],
+        "target_replicas": {target.deployment: target.static_replicas(replicas) for target in targets[1:]},
         "mesh": recorded_mesh,
         "concurrent": concurrent,
         "collector": scaler.collector(),

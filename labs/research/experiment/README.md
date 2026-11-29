@@ -141,6 +141,7 @@ Web suite, open loop:
 uv run run.py web --prefix cd --profile ramp --scale 0.3                    # a ramp at 30% of its rates
 uv run run.py web --prefix duo --profile burst --scaler croft               # croft scale instead of the HPA
 uv run run.py web --app online-boutique --prefix mix --profile burst --mix  # the app's endpoint mix instead of its path
+uv run run.py web --app hotel-reservation --prefix mt --profile burst --also-scale rate  # rate scaled beside the frontend
 ```
 
 Calibration and scoring:
@@ -148,6 +149,7 @@ Calibration and scoring:
 ```sh
 uv run run.py calibrate-scaler --app otel-demo --node <node>   # an application's scaler entry
 uv run run.py calibrate-scaler --app otel-demo --mix           # the same under the mix, into <app>-mix.json
+uv run run.py calibrate-scaler --app hotel-reservation --target rate --node <node>   # a target's entry, into <app>-<target>.json
 uv run run.py compare --prefix hpa- duo-                  # burst runs scored per arm
 ```
 

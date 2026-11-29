@@ -5,6 +5,7 @@ import json
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -56,6 +57,12 @@ class AppsTest(unittest.TestCase):
         self.assertEqual([t.deployment for t in app.scaled(("rate",))], ["frontend", "rate"])
         with self.assertRaisesRegex(SystemExit, "search"):
             app.target("search")
+
+    def test_a_target_keeps_its_own_static_replicas(self) -> None:
+        app = apps.APPS["hotel-reservation"]
+        rate = replace(app, targets={"rate": apps.Target("rate", replicas=3)}).target("rate")
+        self.assertEqual((rate.static_replicas(7), rate.static_replicas(None)), (3, None))
+        self.assertEqual(app.target("rate").static_replicas(7), 7)
     
     def test_a_target_needs_its_hpa_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

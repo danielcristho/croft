@@ -119,7 +119,8 @@ def run(app: App, levels: list[int], seconds: int, node: str | None, mix: bool =
     measured = app.target(target) if target else app
     name = f"{app.name}{measured.suffix}" + ("-mix" if mix else "")
     if target:
-        web.deploy(app, FEED_REPLICAS, node)
+        # The feed stays unpinned, so its pods do not take the measured pod's CPU.
+        web.deploy(app, FEED_REPLICAS)
         web.prepare(measured, 1, node, hpa=False)
     else:
         web.deploy(app, 1, node)

@@ -127,6 +127,18 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(scores["success_ratio"], 0.8)
         self.assertEqual(scores["replica_seconds"], 13 * 5)
 
+    def test_targets_are_scored_from_their_own_files(self) -> None:
+        directory = self.root / "run"
+        write_run(directory, with_log=False)
+        (directory / "timeline-rate.json").write_text((directory / "timeline.json").read_text())
+        (directory / "prometheus-rate.csv").write_text((directory / "prometheus.csv").read_text())
+        scores = compare.run_metrics({**record("run", None), "targets": ["frontend", "rate"]}, directory)
+        self.assertEqual(scores["also_first_up_s"], 25.0)
+        self.assertEqual(scores["also_first_ready_s"], 12.0)
+        self.assertEqual(scores["also_peak_replicas"], 6)
+        self.assertEqual(scores["also_replica_seconds"], 13 * 5)
+        self.assertNotIn("also_peak_replicas", compare.run_metrics(record("run", None), directory))
+
     def test_replicas_follow_every_decision_the_scrape_misses(self) -> None:
         croft = [(BURST_MS + 5_000, 2), (BURST_MS + 20_000, 5), (BURST_MS + 40_000, 5)]
         rescales = [{"first_ms": BURST_MS + 30_000, "last_ms": BURST_MS + 60_000, "count": 3,

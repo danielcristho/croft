@@ -26,6 +26,9 @@ class Target:
 
     container: str
     scaler: Calibration | None = None
+    # A static run's replicas for this target; the app's own count when unset.
+    replicas: int | None = None
+
 
 @dataclass(frozen=True)
 class Service:
@@ -60,6 +63,7 @@ class App:
     mix: Mix | None = None
     targets: dict[str, Target] = field(default_factory=dict)
     target_of: str | None = None
+    fixed_replicas: int | None = None
 
     @property
     def selector(self) -> str:
@@ -80,12 +84,16 @@ class App:
             raise SystemExit(f"{self.name}: {deployment} is not among its targets {sorted(self.targets)}")
         target = self.targets[deployment]
         return replace(self, deployment=deployment, container=target.container, scaler=target.scaler, targets={},
-                        target_of=self.deployment)
-    
+                        target_of=self.deployment, fixed_replicas=target.replicas)
+
     def scaled(self, also: tuple[str, ...] = ()) -> list["App"]:
         """The Deployments a run scales: the app's own first, then the targets named in also."""
         return [self, *(self.target(deployment) for deployment in also)]
-    
+
+    # static_replicas is this Deployment's count in a static run of replicas: a target's own from apps.json, else the run's.
+    def static_replicas(self, replicas: int | None) -> int | None:
+        return replicas if replicas is None or self.fixed_replicas is None else self.fixed_replicas
+
     @property
     def url(self) -> str:
         return f"{self.host}{self.path}"
@@ -124,7 +132,7 @@ def parse_mix(entry: dict) -> Mix:
 
 def parse_target(entry: dict) -> Target:
     scaler = entry.get("scaler")
-    return Target(entry["container"], Calibration(**scaler) if scaler else None)
+    return Target(entry["container"], Calibration(**scaler) if scaler else None, entry.get("replicas"))
 
 def load(path: Path = CATALOG) -> dict[str, App]:
     """Every app in the catalog; a missing or unknown key stops the harness before it touches the cluster."""
