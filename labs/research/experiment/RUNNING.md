@@ -714,6 +714,20 @@ just samples loadmap lm-<app>
 
 `just samples loadmap <prefix>` prints, per application and scale, every service's peak throttled share, peak and base CPU, syscall rise (burst over base, from `signals.csv`) and restarts, then the busiest edges with their p95 before and during the burst. Base is the minute before the burst. Support components are left out. The order, throttling first and then CPU, was chosen before the load-map runs; it is a heuristic. A backend restart is a result here, not a reason to reject the run.
 
+## Scale a backend beside the frontend
+
+A backend the load map shows throttled can be scaled with the frontend (#91). It needs a `targets` entry in `apps.json` and an `hpa-<deployment>.yaml` beside the app's `hpa.yaml`:
+
+```sh
+uv run run.py calibrate-scaler --app hotel-reservation --target rate --node <node>   # then copy the printed entry into targets.rate.scaler
+uv run run.py web --app hotel-reservation --node <node> --prefix mt-croft-1 --profile burst --probes relaxed --scaler croft --also-scale rate
+```
+
+- Every arm scales the target the same way it scales the frontend: its own HPA, or its own croft scaler.
+- A static run gives a target `targets.<deployment>.replicas` from `apps.json`, or the run's `--replicas` when unset.
+- The calibration pins only the measured pod; the 10 frontends feeding it stay unpinned.
+- `compare` adds `also_first_up_s`, `also_first_ready_s`, `also_peak_replicas` and `also_replica_seconds` for these runs, read from `timeline-<deployment>.json`, `scaler-<deployment>.log` and `prometheus-<deployment>.csv`.
+
 ---
 
 # 19. Troubleshooting

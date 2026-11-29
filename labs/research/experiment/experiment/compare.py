@@ -14,11 +14,13 @@ from .apps import ROOT
 SLO_P95_MS = 500
 RUNS = records.DATA / "web" / "runs.jsonl"
 OUTPUT = records.DATA / "web" / "compare.csv"
-ARM = ("app", "profile", "scale", "probes", "scaler", "concurrent")
+ARM = ("app", "profile", "scale", "probes", "scaler", "also_scaled", "concurrent")
 METRICS = [
     "hpa_first_up_s", "croft_first_up_s", "first_ready_s", "peak_replicas", "time_to_peak_s",
     "scale_down_events", "pods_created", "slo_violation_s", "failed_fraction", "success_ratio", "replica_seconds",
 ]
+# The targets scaled beside the app's own Deployment, together: earliest reaction, highest peak, summed cost.
+TARGET_METRICS = ["also_first_up_s", "also_first_ready_s", "also_peak_replicas", "also_replica_seconds"]
 CROFT_SCALE = re.compile(r"scale (up|down) from=\d+ to=(\d+)")
 HPA_NEW_SIZE = re.compile(r"New size: (\d+); reason: .*above target")
 NEW_SIZE = re.compile(r"New size: (\d+);")
@@ -109,6 +111,31 @@ def decision_metrics(steps: list[tuple[int, int]], start_ms: int, end_ms: int) -
     }
 
 
+# target_metrics scores the targets of a run with --also-scale, from their own timeline, scaler log and prometheus csv.
+def target_metrics(record: dict, directory: Path, start_ms: int, end_ms: int) -> dict:
+    extras = record.get("targets", [])[1:]
+    if not extras:
+        return {}
+    ups, ready, peaks, cost = [], [], [], 0.0
+    for deployment in extras:
+        timeline_path, log_path = directory / f"timeline-{deployment}.json", directory / f"scaler-{deployment}.log"
+        timeline = json.loads(timeline_path.read_text()) if timeline_path.is_file() else {}
+        log = log_path.read_text() if log_path.is_file() else ""
+        rescales = timeline.get("rescales", [])
+        ups += [t for t, _ in parse_rescales(rescales)] + [t for t, _ in parse_scaler_log(log)]
+        ready += [pod["ready_ms"] for pod in timeline.get("pods", []) if pod["created_ms"] >= start_ms and pod["ready_ms"]]
+        own = {**record, "replicas": record.get("target_replicas", {}).get(deployment, record.get("replicas"))}
+        steps = replica_steps(own, rescales, parse_scaler_log(log, ("up", "down")))
+        peaks.append(decision_metrics(steps, start_ms, end_ms)["peak_replicas"])
+        cost += replica_metrics(read_csv(directory / f"prometheus-{deployment}.csv")).get("replica_seconds", 0.0)
+    return {
+        "also_first_up_s": seconds_after(start_ms, ups),
+        "also_first_ready_s": seconds_after(start_ms, ready),
+        "also_peak_replicas": max(peaks),
+        "also_replica_seconds": cost or None,
+    }
+
+
 def run_metrics(record: dict, directory: Path) -> dict:
     start_ms, end_ms = burst_window(record)
     timeline_path = directory / "timeline.json"
@@ -132,10 +159,11 @@ def run_metrics(record: dict, directory: Path) -> dict:
         **load_metrics(read_csv(directory / "workload.csv"), start_ms, end_ms),
         **replica_metrics(read_csv(directory / "prometheus.csv")),
         **decision_metrics(replica_steps(record, timeline.get("rescales", []), parse_scaler_log(log, ("up", "down"))), start_ms, end_ms),
+        **target_metrics(record, directory, start_ms, end_ms),
     }
 
 
-# arm names the conditions a run shares with its repetitions. Older records lack app, probes, scaler and concurrent.
+# arm names the conditions a run shares with its repetitions. Older records lack app, probes, scaler, targets and concurrent.
 def arm(record: dict) -> dict:
     return {
         "app": record.get("app", "webapp"),
@@ -144,6 +172,7 @@ def arm(record: dict) -> dict:
         "probes": record.get("probes", "default"),
         # "scaler": record.get("scaler") or "hpa",
         "scaler": record.get("scaler") or ("static" if record.get("autoscaling") == "static" else "hpa"),
+        "also_scaled": "+".join(record.get("targets", [])[1:]),
         "concurrent": record.get("concurrent", False),
     }
 
@@ -163,7 +192,7 @@ def summarize(runs: list[dict]) -> list[dict]:
     summary = []
     for key, members in arms.items():
         row = {**dict(zip(ARM, key)), "n": len(members)}
-        for metric in METRICS:
+        for metric in METRICS + TARGET_METRICS:
             values = [run[metric] for run in members if run.get(metric) is not None]
             row[metric] = mean_sd(values) + (f" [{len(values)}]" if 0 < len(values) < len(members) else "")
         summary.append(row)
@@ -195,11 +224,12 @@ def merge(previous: list[dict], scored: list[dict]) -> list[dict]:
 def run(prefixes: list[str], runs_path: Path = RUNS, output: Path = OUTPUT) -> None:
     scored = [run_metrics(record, ROOT / record["directory"]) for record in burst_records(runs_path, prefixes)]
     with output.open("w", newline="") as out:
-        writer = csv.DictWriter(out, fieldnames=["run_id", *ARM, *METRICS], restval="", extrasaction="ignore")
+        writer = csv.DictWriter(out, fieldnames=["run_id", *ARM, *METRICS, *TARGET_METRICS], restval="", extrasaction="ignore")
         writer.writeheader()
         writer.writerows(merge(read_csv(output), scored))
     for row in summarize(scored):
-        print(f"{row['app']} {row['profile']} x{row['scale']:g}, probes {row['probes']}, {row['scaler']}{', concurrent' if row['concurrent'] else ''} (n={row['n']})")
-        for metric in METRICS:
-            print(f"  {metric:<18} {row[metric]}")
+        print(f"{row['app']} {row['profile']} x{row['scale']:g}, probes {row['probes']}, {row['scaler']}"
+              f"{', also ' + row['also_scaled'] if row['also_scaled'] else ''}{', concurrent' if row['concurrent'] else ''} (n={row['n']})")
+        for metric in METRICS + (TARGET_METRICS if row["also_scaled"] else []):
+            print(f"  {metric:<20} {row[metric]}")
     print(f"per-run scores in {output}")
