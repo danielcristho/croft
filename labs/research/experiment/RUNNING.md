@@ -720,6 +720,25 @@ just samples loadmap lm-<app>
 
 `just samples loadmap <prefix>` prints, per application and scale, every service's peak throttled share, peak and base CPU, syscall rise (burst over base, from `signals.csv`) and restarts, then the busiest edges with their p95 before and during the burst. Base is the minute before the burst. Support components are left out. The order, throttling first and then CPU, was chosen before the load-map runs; it is a heuristic. A backend restart is a result here, not a reason to reject the run.
 
+## Lead time
+
+The lead time (#89) asks which signal of the app's own Deployment crosses its threshold first once a burst starts: in-flight requests, the accept queue, the calibrated syscall's rate, CPU pressure, run queue wait, the collector's throttled share and CPU. It reads `signals.csv` and `workload.csv` of an arm series recorded with these signals (#88), so it needs no extra runs:
+
+```sh
+just samples series hotel-reservation <prefix>
+just samples leadtime <prefix>
+```
+
+The method was fixed before any burst was read:
+
+- **Base:** from 15 s after the run starts to the burst. `signals.csv` starts after the warm-up, so this base load stands in for it.
+- **Threshold:** the base median + 3·MAD per run and signal, at least 1 for in-flight requests and the accept queue, whose base median is usually 0.
+- **Lead time:** seconds from the burst's start to the first 5 s sample above the threshold inside the burst. A signal that never crosses counts as not fired.
+- **False fire:** the share of samples above the threshold from 60 s after the burst to the run's end, when the load is back at base.
+- **Summary:** per arm, the median and its 95% bootstrap interval (fixed seed), how many runs fired, and the same for `hpa_first_up_s`, `croft_first_up_s` and the first second of p95 above 500 ms.
+
+Read the `static` arm first: scaling changes no signal there. In the other arms, added pods cut the signal's own growth. With 5 runs per arm the intervals are wide, and a result says which signal reacts earlier, not that it predicts a burst.
+
 ---
 
 # 19. Troubleshooting

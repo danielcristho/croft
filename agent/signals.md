@@ -77,6 +77,7 @@ JupyterLab container (`docker compose up -d`, port 8890, token in `.env`).
 |---|---|
 | `lead_time.ipynb` | how far ahead of the HPA and the SLO the pressure signal rises, on steps and ramps |
 | `burst_signals.ipynb` | which syscall tracks requests; reaction time per signal; open-loop bursts |
+| `just samples leadtime <prefix>` | lead time of each signal of the app's Deployment on burst runs, against the HPA, croft and the SLO (#89); method in the Lead time section of `labs/research/experiment/RUNNING.md` |
 
 Outside the container, set the paths:
 

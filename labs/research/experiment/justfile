@@ -150,6 +150,10 @@ interactions-check series="si":
 loadmap prefix="lm-":
     @python3 -m experiment.loadmap summary {{ prefix }}
 
+# Lead time (#89) of the burst runs whose id starts with prefix: when each signal of the app's Deployment crosses its threshold.
+leadtime prefix:
+    @python3 -m experiment.leadtime summary {{ prefix }}
+
 # Measure croft scale's calibration on one pinned pod at constant loads (about 5 minutes).
 calibrate app levels="20 50 100" seconds="75":
     uv run run.py calibrate-scaler --app {{ app }} --node {{ node }} --levels {{ levels }} --seconds {{ seconds }}
