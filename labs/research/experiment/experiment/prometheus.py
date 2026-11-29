@@ -6,6 +6,7 @@ import os
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import NamedTuple
 
 from . import kube
 from .apps import App
@@ -13,18 +14,40 @@ from .apps import App
 # Consts
 PROMETHEUS = os.environ.get("PROM_HOST", "http://prometheus.127.0.0.1.sslip.io:30080")
 STEP_S = 5
+# How long the lab's Prometheus keeps samples (kube-prometheus-stack default); older runs cannot be exported again.
+RETENTION_S = 10 * 24 * 3600
 # rate needs at least two samples per window; cAdvisor is scraped every 10 s, so 30 s drops pods at random.
 WINDOW = "1m"
 # The collector is scraped every 5 s, so 15 s holds three samples and keeps the signal's timing.
 SIGNAL_WINDOW = "15s"
-# Each collector series: its labels beyond the container, and whether it is a counter.
+
+
+class Signal(NamedTuple):
+    """A collector series: its labels beyond the container, whether it is a counter, whether its zeros are kept, and
+    how a service's pods combine."""
+
+    metric: str
+    labels: tuple[str, ...] = ()
+    counter: bool = False
+    # A queue at 0 is a reading, nothing waiting, which a lead-time baseline needs; other series drop zeros to stay small.
+    keep_zero: bool = False
+    # Rates, cores and queue lengths add up over pods; a cgroup ratio is each container's own, so its max says whether
+    # any pod falls behind, where a sum would grow with the replica count.
+    aggregate: str = "sum"
+
+
 SIGNALS = {
-    "syscall_rate": ("croft_container_syscall_rate", ("syscall",), False),
-    "syscall_bytes_s": ("croft_container_syscall_bytes_total", ("syscall",), True),
-    "socket_io_s": ("croft_container_socket_io_total", ("direction",), True),
-    "connects_s": ("croft_container_connects_total", ("address", "port"), True),
-    "cpu_cores": ("croft_container_cpu_cores", (), False),
-    "runqueue_wait": ("croft_container_runqueue_wait", (), False),
+    "syscall_rate": Signal("croft_container_syscall_rate", ("syscall",)),
+    "syscall_bytes_s": Signal("croft_container_syscall_bytes_total", ("syscall",), counter=True),
+    "socket_io_s": Signal("croft_container_socket_io_total", ("direction",), counter=True),
+    "connects_s": Signal("croft_container_connects_total", ("address", "port"), counter=True),
+    "cpu_cores": Signal("croft_container_cpu_cores"),
+    "runqueue_wait": Signal("croft_container_runqueue_wait"),
+    "inflight_requests": Signal("croft_container_inflight_requests", keep_zero=True),
+    "accept_queue": Signal("croft_container_accept_queue", keep_zero=True),
+    "cpu_pressure_avg10": Signal("croft_container_cpu_pressure_avg10", aggregate="max"),
+    # From the container's cgroup cpu.stat; services.csv's column of the same name comes from cAdvisor.
+    "cpu_throttled_fraction": Signal("croft_container_cpu_throttled_fraction", aggregate="max"),
 }
 SERVICE_COLUMNS = ["cpu_cores", "cpu_throttled_fraction", "memory_bytes", "restarts", "replicas", "ready_replicas"]
 
@@ -117,29 +140,55 @@ def export(path: Path, namespace: str, deployment: str, start_s: int, end_s: int
             writer.writerow([timestamp, *(columns[name].get(timestamp, "") for name in columns)])
 
 
-# signal_query joins on container_id because a collector series names the collector's pod. Zero rates are dropped,
-# and the linkerd-proxy sidecar stays out, as in queries.
-def signal_query(namespace: str, metric: str, labels: tuple[str, ...], counter: bool) -> str:
+# signal_query joins on container_id because a collector series names the collector's pod. Zeros are dropped unless
+# keep_zero, and the linkerd-proxy sidecar stays out, as in queries.
+def signal_query(namespace: str, metric: str, labels: tuple[str, ...], counter: bool, keep_zero: bool = False,
+                 aggregate: str = "sum") -> str:
     source = f"rate({metric}[{SIGNAL_WINDOW}])" if counter else metric
     # A container not yet started or already gone has an empty container_id; two of them break the join.
     pods = f'kube_pod_container_info{{namespace="{namespace}",container!="linkerd-proxy",container_id!=""}}'
     ids = f'label_replace({pods}, "container_id", "$1", "container_id", ".*://(.+)")'
     joined = f"{source} * on (container_id) group_left (pod) {ids}"
     by = ", ".join(("service", *labels))
-    return f'sum by ({by}) (label_replace({joined}, "service", "$1", "pod", "(.+)-[^-]+-[^-]+")) > 0'
+    combined = f'{aggregate} by ({by}) (label_replace({joined}, "service", "$1", "pod", "(.+)-[^-]+-[^-]+"))'
+    return combined if keep_zero else f"{combined} > 0"
+
+
+def signal_rows(namespace: str, start_s: int, end_s: int) -> list[tuple]:
+    rows = []
+    for name, signal in SIGNALS.items():
+        query = signal_query(namespace, signal.metric, signal.labels, signal.counter, signal.keep_zero, signal.aggregate)
+        for (service, *key), values in series_by(query, ("service", *signal.labels), start_s, end_s).items():
+            rows.extend((timestamp, service, name, ":".join(key), value) for timestamp, value in values.items())
+    return sorted(rows)
+
+
+def write_signals(path: Path, rows: list[tuple]) -> None:
+    with path.open("w", newline="") as out:
+        writer = csv.writer(out)
+        writer.writerow(["unix_s", "service", "signal", "key", "value"])
+        writer.writerows(rows)
 
 
 # export_signals records the collector's series for every service, in long form since their labels differ.
 def export_signals(path: Path, namespace: str, start_s: int, end_s: int) -> None:
-    rows = []
-    for signal, (metric, labels, counter) in SIGNALS.items():
-        query = signal_query(namespace, metric, labels, counter)
-        for (service, *key), values in series_by(query, ("service", *labels), start_s, end_s).items():
-            rows.extend((timestamp, service, signal, ":".join(key), value) for timestamp, value in values.items())
-    with path.open("w", newline="") as out:
-        writer = csv.writer(out)
-        writer.writerow(["unix_s", "service", "signal", "key", "value"])
-        writer.writerows(sorted(rows))
+    write_signals(path, signal_rows(namespace, start_s, end_s))
+
+
+# replace_signals exports a finished run's signals.csv again, and keeps the file the run wrote unless the new export
+# covers the run's Deployment and at least as many timestamps: near Prometheus' retention it comes back partly empty.
+def replace_signals(path: Path, namespace: str, deployment: str, start_s: int, end_s: int) -> bool:
+    rows = signal_rows(namespace, start_s, end_s)
+    old = set()
+    if path.is_file():
+        with path.open(newline="") as f:
+            old = {row["unix_s"] for row in csv.DictReader(f)}
+    if not any(row[1] == deployment for row in rows) or len({str(row[0]) for row in rows}) < len(old):
+        return False
+    tmp = path.with_name(path.name + ".tmp")
+    write_signals(tmp, rows)
+    tmp.replace(path)
+    return True
 
 
 # export_services records every deployment of the namespace with its role and language from apps.json, so a bottleneck

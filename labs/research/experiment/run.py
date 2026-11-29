@@ -2,7 +2,7 @@
 
 import argparse
 
-from experiment import calibrate_scaler, compare, gpu, records, web, scaler
+from experiment import calibrate_scaler, compare, gpu, prometheus, records, web, scaler
 from experiment.apps import APPS
 from experiment.profiles import PROFILES
 
@@ -56,6 +56,9 @@ def main() -> None:
     timeline_args = suites.add_parser("timeline", help="add the pods a scale-down deleted to the timeline.json of burst runs, from Prometheus")
     timeline_args.add_argument("--prefix", nargs="+", required=True, help="run id prefixes; Prometheus keeps 10 days")
 
+    signals_args = suites.add_parser("signals", help="export signals.csv of burst runs again, with the collector series SIGNALS names now")
+    signals_args.add_argument("--prefix", nargs="+", required=True, help="run id prefixes; Prometheus keeps 10 days")
+
     args = parser.parse_args()
     lock = None
     if args.suite == "compare":
@@ -64,6 +67,18 @@ def main() -> None:
         for record in compare.burst_records(compare.RUNS, args.prefix):
             before, after = web.backfill_pods(APPS[record["app"]], record)
             print(f"{record['run_id']}: {before} pods in timeline.json, {after} with Prometheus")
+    elif args.suite == "signals":
+        for record in compare.burst_records(compare.RUNS, args.prefix):
+            path = records.DATA / "web" / record["run_id"] / "signals.csv"
+            # Past retention the export would come back empty and overwrite the file the run wrote.
+            if record["started_ms"] < records.now_ms() - prometheus.RETENTION_S * 1000:
+                print(f"{record['run_id']}: older than Prometheus keeps, {path} left as it is")
+                continue
+            app = APPS[record["app"]]
+            if prometheus.replace_signals(path, app.namespace, app.deployment, record["started_ms"] // 1000, record["ended_ms"] // 1000):
+                print(f"{record['run_id']}: {path}")
+            else:
+                print(f"{record['run_id']}: the export misses {app.deployment} or holds fewer samples, {path} kept")
     elif args.suite == "gpu":
         lock = None if args.dry_run else records.hold_lock()
         gpu.run(args.only, args.reps, args.seconds, args.cooldown, args.seed, args.node, args.dry_run)
