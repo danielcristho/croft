@@ -66,11 +66,8 @@ struct Scanned {
     inodes: HashSet<u64>,
 }
 
-// AcceptQueues reads each process's accept queues every poll. The fd walk that finds a process's listening sockets
-// runs once per `rescan_polls` polls, spread over the polls by tgid so the walks do not all land in one poll. Each
-// network namespace's tcp tables are read at most once per poll, and only for a process that listens: a process in
-// the host network namespace reads the node's whole table. A walk keeps only the fds in LISTEN, so a process with
-// client connections alone reads no table between walks.
+// AcceptQueues reads each process's accept queues every poll. The fd walk runs once per `rescan_polls` polls,
+// spread by tgid, and keeps only sockets in LISTEN; each namespace's tcp tables are read at most once per poll.
 pub struct AcceptQueues<P: Proc = ProcFs> {
     proc: P,
     rescan_polls: u64,
@@ -152,7 +149,7 @@ impl<P: Proc> AcceptQueues<P> {
         found
     }
 
-      // listening_fds walks the process's fds and keeps the sockets in LISTEN, from the namespace's table of this poll.
+    // listening_fds walks the process's fds and keeps the sockets in LISTEN, from the namespace's table of this poll.
     fn listening_fds(&mut self, netns: u64, tgid: u32) -> HashSet<u64> {
         let sockets = self.proc.socket_inodes(tgid);
         if sockets.is_empty() {
