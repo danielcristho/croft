@@ -13,10 +13,16 @@
       "cpu_per_request_ms": 6.18
     },
     "targets": {
-      "rate" :{
-        "container": "rate"
+      "rate": {
+        "container": "rate",
+        "scaler": {
+          "syscall": "write",
+          "calls_per_request": 4.17,
+          "cpu_per_request_ms": 3.79
+        }
       }
     },
+
     "scale": 1,
     "services": {
       "frontend": {"role": "gateway", "language": "go"},
