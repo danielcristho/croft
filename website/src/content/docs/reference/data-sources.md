@@ -68,7 +68,7 @@ Each poll, the collector drops the connections of exited processes, and the coun
 
 ## Accept queue
 
-For a socket in LISTEN, the kernel reports the connections waiting for `accept()` as `rx_queue` in `/proc/net/tcp`. Each poll, the collector reads the `tcp` and `tcp6` tables of each network namespace that holds a listening process, once per namespace, and looks up the queue of each process's listening sockets in them. Which sockets a process listens on comes from a walk of its `/proc/<pid>/fd`, which is slower, so it runs once per 30 polls (60 s) per process, spread over the polls. Workers that share one listening socket count it once per container. A container with no listening socket has no value, not 0.
+For a socket in LISTEN, the kernel reports the connections waiting for `accept()` as `rx_queue` in `/proc/net/tcp`. Each poll, the collector reads the `tcp` and `tcp6` tables of each network namespace that holds a listening process, once per namespace, and looks up the queue of each process's listening sockets in them. Which sockets a process listens on comes from a walk of its `/proc/<pid>/fd`, which is slower, so it runs once per 30 polls (60 s) per process, spread over the polls. The walk keeps only the sockets the namespace's table shows in LISTEN, so a process with client connections alone reads no table between walks. Workers that share one listening socket count it once per container. A container with no listening socket has no value, not 0.
 
 The queue grows only once the server's `accept()` falls behind, which for most servers means it is already saturated. Read it as a sign of saturation, not as an early sign of load.
 
