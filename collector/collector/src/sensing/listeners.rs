@@ -8,7 +8,6 @@ use std::{
 // Listener is a listening socket's inode and the number of connections waiting for accept().
 pub type Listener = (u64, u64);
 
-// TCP_LISTEN is the hex state code /proc/net/tcp uses for a socket in LISTEN.
 const TCP_LISTEN: &str = "0A";
 
 // Proc reads what AcceptQueues needs from /proc, so the tests can count how often each read runs.
@@ -70,7 +69,8 @@ struct Scanned {
 // AcceptQueues reads each process's accept queues every poll. The fd walk that finds a process's listening sockets
 // runs once per `rescan_polls` polls, spread over the polls by tgid so the walks do not all land in one poll. Each
 // network namespace's tcp tables are read at most once per poll, and only for a process that listens: a process in
-// the host network namespace reads the node's whole table.
+// the host network namespace reads the node's whole table. A walk keeps only the fds in LISTEN, so a process with
+// client connections alone reads no table between walks.
 pub struct AcceptQueues<P: Proc = ProcFs> {
     proc: P,
     rescan_polls: u64,
@@ -115,10 +115,9 @@ impl<P: Proc> AcceptQueues<P> {
                 self.rescan_polls
             };
             let netns = self.proc.netns(tgid);
-            let inodes = if netns.is_some() {
-                self.proc.socket_inodes(tgid)
-            } else {
-                HashSet::new()
+            let inodes = match netns {
+                Some(netns) => self.listening_fds(netns, tgid),
+                None => HashSet::new(),
             };
             self.known.insert(
                 tgid,
@@ -136,11 +135,13 @@ impl<P: Proc> AcceptQueues<P> {
         if scanned.inodes.is_empty() {
             return Vec::new();
         }
-        let proc = &self.proc;
-        let table = self
-            .tables
-            .entry(netns)
-            .or_insert_with(|| proc.listening(tgid));
+        let table = table(&mut self.tables, &self.proc, netns, tgid);
+        // let proc = &self.proc;
+        // let table = self
+        //     .tables
+        //     .entry(netns)
+        //     .or_insert_with(|| proc.listening(tgid));
+
         // The table lists every socket of the namespace; only the process's own fds are its listeners.
         let mut found: Vec<Listener> = scanned
             .inodes
@@ -151,6 +152,19 @@ impl<P: Proc> AcceptQueues<P> {
         found
     }
 
+      // listening_fds walks the process's fds and keeps the sockets in LISTEN, from the namespace's table of this poll.
+    fn listening_fds(&mut self, netns: u64, tgid: u32) -> HashSet<u64> {
+        let sockets = self.proc.socket_inodes(tgid);
+        if sockets.is_empty() {
+            return sockets;
+        }
+        let table = table(&mut self.tables, &self.proc, netns, tgid);
+        sockets
+            .into_iter()
+            .filter(|inode| table.contains_key(inode))
+            .collect()
+    }
+
     // end_poll forgets processes not seen in this poll, so a reused tgid starts over, and the poll's tables.
     pub fn end_poll(&mut self) {
         self.poll += 1;
@@ -158,6 +172,16 @@ impl<P: Proc> AcceptQueues<P> {
         self.known.retain(|tgid, _| seen.contains(tgid));
         self.tables.clear();
     }
+}
+
+// table reads a network namespace's listening sockets once per poll, through any of its processes.
+fn table<'a, P: Proc>(
+    tables: &'a mut HashMap<u64, HashMap<u64, u64>>,
+    proc: &P,
+    netns: u64,
+    tgid: u32,
+) -> &'a HashMap<u64, u64> {
+    tables.entry(netns).or_insert_with(|| proc.listening(tgid))
 }
 
 // parse_listening returns the inode and accept queue of each listening socket.
@@ -300,6 +324,21 @@ mod tests {
         let mut queues = AcceptQueues::with(fake, 30);
         assert_eq!(queues.listeners(9), vec![]);
         assert_eq!(queues.proc.table_reads.get(), 0);
+    }
+
+    #[test]
+    fn a_process_with_only_client_sockets_reads_no_table_between_walks() {
+        let mut fake = Fake::default();
+        fake.netns.insert(9, 1);
+        fake.inodes.insert(9, HashSet::from([50]));
+        let mut queues = AcceptQueues::with(fake, 30);
+        set_queue(&queues, 1, 42, 0);
+        for _ in 0..5 {
+            assert_eq!(queues.listeners(9), vec![]);
+            queues.end_poll();
+        }
+        // The walk at poll 0 reads the table once; tgid 9 walks again at 1 + 9 % 30 = 10.
+        assert_eq!(queues.proc.table_reads.get(), 1);
     }
 
     #[test]
