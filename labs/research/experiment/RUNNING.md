@@ -602,7 +602,7 @@ uv run run.py timeline --prefix f2-hr-
 uv run run.py compare --prefix f2-hr-none- f2-hr-croft-
 ```
 
-`signals.csv` of runs recorded before it held `inflight_requests`, `accept_queue`, `cpu_pressure_avg10` and `cpu_throttled_fraction` can be exported again the same way, within the same 10 days. A run Prometheus no longer keeps is skipped, so its file is not overwritten:
+`signals.csv` of runs recorded before it held `inflight_requests`, `accept_queue`, `cpu_pressure_avg10` and `cpu_throttled_fraction` can be exported again the same way, within the same 10 days. A run Prometheus no longer keeps is skipped, and an export that misses the run's Deployment or holds fewer samples than the file keeps the file:
 
 ```sh
 uv run run.py signals --prefix f2-hr-

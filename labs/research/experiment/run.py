@@ -72,8 +72,11 @@ def main() -> None:
             if record["started_ms"] < records.now_ms() - prometheus.RETENTION_S * 1000:
                 print(f"{record['run_id']}: older than Prometheus keeps, {path} left as it is")
                 continue
-            prometheus.export_signals(path, APPS[record["app"]].namespace, record["started_ms"] // 1000, record["ended_ms"] // 1000)
-            print(f"{record['run_id']}: {path}")
+            app = APPS[record["app"]]
+            if prometheus.replace_signals(path, app.namespace, app.deployment, record["started_ms"] // 1000, record["ended_ms"] // 1000):
+                print(f"{record['run_id']}: {path}")
+            else:
+                print(f"{record['run_id']}: the export misses {app.deployment} or holds fewer samples, {path} kept")
     elif args.suite == "gpu":
         lock = None if args.dry_run else records.hold_lock()
         gpu.run(args.only, args.reps, args.seconds, args.cooldown, args.seed, args.node, args.dry_run)
