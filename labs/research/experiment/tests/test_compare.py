@@ -156,6 +156,17 @@ class CompareTest(unittest.TestCase):
         self.assertEqual([(row["run_id"], row["peak_replicas"]) for row in merged],
                             [("hr-1", "3"), ("web-1", 8), ("otel-1", 4)])
 
+    def test_run_keeps_the_rows_of_other_prefixes_in_the_output(self) -> None:
+        write_run(self.root / "run", with_log=False)
+        runs = self.root / "runs.jsonl"
+        runs.write_text(json.dumps({**record("run", None), "directory": str(self.root / "run")}) + "\n")
+        output = self.root / "compare.csv"
+        output.write_text("run_id,peak_replicas\nmain-none-1-burst,4\n")
+        compare.run(["run"], runs, output)
+        rows = compare.read_csv(output)
+        self.assertEqual([row["run_id"] for row in rows], ["main-none-1-burst", "run"])
+        self.assertEqual(rows[0]["peak_replicas"], "4")
+
     def test_summary_groups_runs_by_arm(self) -> None:
         runs = [
             {**compare.arm(record("hpa-1", None)), "slo_violation_s": 10, "croft_first_up_s": None},
