@@ -784,7 +784,8 @@ Every accepted run preserves:
 [ ] profile and scale
 [ ] arm
 [ ] node the frontend was pinned to
-[ ] collector image and digests (`collector` in runs.jsonl); its probes cost the observed containers CPU (#71)
+[ ] collector image and digests (`collector` in runs.jsonl); it costs about 0.11-0.15 cores per node (#71)
+[ ] harness commit and uncommitted changes (`git` in runs.jsonl)
 [ ] repetition number in the prefix
 [ ] workload.csv
 [ ] prometheus.csv
