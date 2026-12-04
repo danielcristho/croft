@@ -54,8 +54,10 @@ def node_arm(pods: list[dict]) -> str | None:
     return {COLLECTORS: "current", OLD: "old"}.get(pod["metadata"]["labels"].get("app"))
 
 
+# node_pods lists the collector pods on a node. croft scale runs in the same namespace, so the label selector keeps a
+# scaler pod from reading as a second collector.
 def node_pods(node: str) -> list[dict]:
-    return kube.get("pods", NAMESPACE, "--field-selector", f"spec.nodeName={node}")["items"]
+    return kube.get("pods", NAMESPACE, "-l", f"app in ({COLLECTORS},{OLD})", "--field-selector", f"spec.nodeName={node}")["items"]
 
 
 # on_node records the collector a run ran beside: its image and the digest the node runs; None without a collector.

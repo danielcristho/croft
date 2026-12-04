@@ -1,6 +1,7 @@
 """collectors without a cluster: the old DaemonSet beside the current one, and which arm a node's pods show."""
 
 import unittest
+from unittest import mock
 
 from experiment import collectors
 
@@ -46,6 +47,15 @@ class NodeArmTest(unittest.TestCase):
         self.assertIsNone(collectors.node_arm([pod("croft-collector", deleting=True)]))
         self.assertIsNone(collectors.node_arm([pod("croft-collector-old", ready=False)]))
         self.assertIsNone(collectors.node_arm([pod("croft-collector", deleting=True), pod("croft-collector-old")]))
+
+
+class NodePodsTest(unittest.TestCase):
+    def test_selects_only_the_collector_pods_on_the_node(self) -> None:
+        # croft scale runs in the same namespace; its pod must not read as a second collector.
+        with mock.patch.object(collectors.kube, "get", return_value={"items": []}) as get:
+            collectors.node_pods("digi-flood")
+        self.assertEqual(get.call_args.args, ("pods", "croft", "-l", "app in (croft-collector,croft-collector-old)",
+                                              "--field-selector", "spec.nodeName=digi-flood"))
 
 
 if __name__ == "__main__":
