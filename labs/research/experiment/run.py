@@ -34,7 +34,7 @@ def main() -> None:
     web_args.add_argument("--mix", action="store_true", help="send the app's endpoint mix of apps.json, with its scale and calibration; needs --profile")
     web_args.add_argument("--probes", choices=sorted(web.PROBES), default="default", help="relaxed: no liveness restart, slower readiness; none: no probes, the HPA best case")
     # web_args.add_argument("--scaler", choices=["none", "croft"], default="none", help="croft: croft scale replaces the HPA; needs --profile")
-    web_args.add_argument("--scaler", choices=["none", *scaler.ARM_ARGS], default="none", help="croft: croft scale replaces the HPA; croft-step: the same, with the HPA's scale-up cap; needs --profile")
+    web_args.add_argument("--scaler", choices=["none", *scaler.ARM_ARGS, *web.HPA_ARMS], default="none", help="croft: croft scale replaces the HPA; croft-step: the same, with the HPA's scale-up cap; hpa-burstable: the HPA with the frontend's CPU request at 100m below its 200m limit; needs --profile")
     web_args.add_argument("--also-scale", nargs="+", default=[], metavar="DEPLOYMENT", help="scale these targets of apps.json beside the app's own Deployment, in every arm; needs --profile")
     web_args.add_argument("--concurrent", action="store_true", help="share the cluster with runs of other apps; the run records it")
     web_args.add_argument("--mesh", action="store_true", help="Linkerd on the app's namespace; records the call graph in edges.csv")
