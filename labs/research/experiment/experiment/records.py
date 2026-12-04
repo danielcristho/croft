@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -35,7 +36,19 @@ def hold_lock(app: str | None = None) -> list:
     return handles
 
 
+# git_state names the harness code that ran, so a run can be told apart from another branch or worktree's.
+def git_state(directory: Path = Path(__file__).parent) -> dict | None:
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=directory, capture_output=True, text=True, check=True).stdout.strip()
+    try:
+        return {"commit": git("rev-parse", "HEAD"),
+                "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def append(suite: str, record: dict) -> Path:
+    record = {**record, "git": git_state()}
     path = DATA / suite / "runs.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as runs:
