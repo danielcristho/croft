@@ -25,11 +25,12 @@ PROBES = {
     "relaxed": {"livenessProbe": None, "readinessProbe": {"timeoutSeconds": 10, "failureThreshold": 6}},
     "none": {"livenessProbe": None, "readinessProbe": None},
 }
+HPA_ARMS = {"hpa-burstable": "100m"}
 
 
 # deploy restarts the Deployment at one replica with a new HPA, so no scale-down window or backlog carries over.
 def deploy(app: App, replicas: int | None, node: str | None = None, probes: str = "default", hpa: bool = True, mesh: bool = False,
-           also: tuple[str, ...] = ()) -> None:
+           also: tuple[str, ...] = (), cpu_request: str | None = None) -> None:
     check_image(app)
     targets = app.scaled(also)
     for target in targets:
@@ -37,11 +38,12 @@ def deploy(app: App, replicas: int | None, node: str | None = None, probes: str 
     kube.apply((app.manifests / "k8s.yaml").read_text())
     linkerd.set_mesh(app, mesh)
     for target in targets:
-        prepare(target, target.static_replicas(replicas), node, probes, hpa)
+        prepare(target, target.static_replicas(replicas), node, probes, hpa, cpu_request if target is app else None)
     wait_for_ingress(app)
 
 # prepare pins one scaled Deployment, restarts it at its replicas and, for an HPA run, gives it a new HPA.
-def prepare(app: App, replicas: int | None, node: str | None, probes: str = "default", hpa: bool = True) -> None:
+def prepare(app: App, replicas: int | None, node: str | None, probes: str = "default", hpa: bool = True,
+            cpu_request: str | None = None) -> None:
     pin(app, node)
     if PROBES[probes]:
         deployment = kube.get("deployment", app.namespace, app.deployment)
@@ -49,6 +51,10 @@ def prepare(app: App, replicas: int | None, node: str | None, probes: str = "def
         if changes := probe_patch(container, probes):
             patch = json.dumps({"spec": {"template": {"spec": {"containers": [{"name": app.container, **changes}]}}}})
             kube.kubectl("patch", f"deployment/{app.deployment}", "-n", app.namespace, "--type=strategic", "-p", patch)
+    if cpu_request:
+        patch = json.dumps({"spec": {"template": {"spec": {"containers": [
+            {"name": app.container, "resources": {"requests": {"cpu": cpu_request}}}]}}}})
+        kube.kubectl("patch", f"deployment/{app.deployment}", "-n", app.namespace, "--type=strategic", "-p", patch)
     kube.kubectl("delete", "hpa", app.deployment, "-n", app.namespace, "--ignore-not-found")
     kube.kubectl("scale", f"deployment/{app.deployment}", "-n", app.namespace, f"--replicas={replicas or 1}")
     kube.kubectl("rollout", "restart", f"deployment/{app.deployment}", "-n", app.namespace)
@@ -287,13 +293,13 @@ def run_profile(app: App, prefix: str, name: str, scale: float, warmup: int, coo
     with croft scale replacing the HPA when asked."""
     endpoints = app.endpoints(mix)
     # with_scaler = arm == "croft"
-    with_scaler = arm != "none"
+    with_scaler = arm in scaler.ARM_ARGS
     targets = app.scaled(also)
     if with_scaler:
         for target in targets:
             scaler.check(target)
     deployed_ms = records.now_ms()
-    deploy(app, replicas, node, probes, hpa=not with_scaler, mesh=mesh, also=also)
+    deploy(app, replicas, node, probes, hpa=not with_scaler, mesh=mesh, also=also, cpu_request=HPA_ARMS.get(arm))
     profile = PROFILES[name].scaled(scale)
     run_id = f"{prefix}-{name}"
     directory = records.DATA / "web" / run_id
@@ -346,6 +352,7 @@ def run_profile(app: App, prefix: str, name: str, scale: float, warmup: int, coo
         "autoscaling": "static" if replicas is not None else "croft" if with_scaler else "hpa",
         "probes": probes,
         "scaler": None if arm == "none" else arm,
+        "cpu_request": HPA_ARMS.get(arm),
         "targets": [target.deployment for target in targets],
         "target_replicas": {target.deployment: target.static_replicas(replicas) for target in targets[1:]},
         "mesh": recorded_mesh,

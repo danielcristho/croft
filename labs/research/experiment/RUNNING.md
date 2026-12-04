@@ -57,6 +57,8 @@ a pod is full at 70% of its CPU limit
 
 The arms therefore differ only in **their signal** and **how late it arrives**.
 
+`--scaler hpa-burstable` is the `none` arm's HPA, with the frontend's CPU request patched to 100m for the run while its limit stays at 200m. A pod can then report up to 200% utilization once throttled, instead of capping at 100%, so one HPA decision can grow the Deployment further. Its 70% target is now 70% of 100m, about 35% of the 200m limit, lower than the plain `none` arm's 70% of 200m. Read a comparison against `hpa-burstable` together with `replica_seconds`, since the lower effective target also means more replicas run for the same load, not just a faster response.
+
 ---
 
 # 3. Prerequisites
