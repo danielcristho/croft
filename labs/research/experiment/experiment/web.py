@@ -44,14 +44,24 @@ def deploy(app: App, replicas: int | None, node: str | None = None, probes: str 
 def prepare(app: App, replicas: int | None, node: str | None, probes: str = "default", hpa: bool = True) -> None:
     pin(app, node)
     if PROBES[probes]:
-        patch = json.dumps({"spec": {"template": {"spec": {"containers": [{"name": app.container, **PROBES[probes]}]}}}})
-        kube.kubectl("patch", f"deployment/{app.deployment}", "-n", app.namespace, "--type=strategic", "-p", patch)
+        deployment = kube.get("deployment", app.namespace, app.deployment)
+        container = next(c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == app.container)
+        if changes := probe_patch(container, probes):
+            patch = json.dumps({"spec": {"template": {"spec": {"containers": [{"name": app.container, **changes}]}}}})
+            kube.kubectl("patch", f"deployment/{app.deployment}", "-n", app.namespace, "--type=strategic", "-p", patch)
     kube.kubectl("delete", "hpa", app.deployment, "-n", app.namespace, "--ignore-not-found")
     kube.kubectl("scale", f"deployment/{app.deployment}", "-n", app.namespace, f"--replicas={replicas or 1}")
     kube.kubectl("rollout", "restart", f"deployment/{app.deployment}", "-n", app.namespace)
     kube.kubectl("rollout", "status", f"deployment/{app.deployment}", "-n", app.namespace, "--timeout=300s")
     if replicas is None and hpa:
         kube.apply(app.hpa_manifest.read_text())
+
+# probe_patch keeps the probe changes that apply to a container: a probe it does not have is neither loosened nor
+# removed. A patch that loosens a missing readiness probe adds one with no handler, which the API server refuses; hotel's
+# rate service, scaled with --also-scale, has no probes.
+def probe_patch(container: dict, probes: str) -> dict:
+    return {name: change for name, change in (PROBES[probes] or {}).items() if name in container}
+
 
 # pin sets or clears the node selector. apply leaves fields outside the manifest alone, so a pin outlives the run that set it.
 def pin(app: App, node: str | None) -> None:
