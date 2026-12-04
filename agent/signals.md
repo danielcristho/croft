@@ -102,10 +102,48 @@ new collect invalidates the cache, and the next run rereads everything.
 The ramp rule (the episode in progress when the SLO breaks) was chosen after
 seeing the data; say so when citing it.
 
-On hotel-reservation (scale 2, three repetitions each), the first scale-up came
-5.6 s after the burst with croft and 28.1 s with the HPA. croft used about 1.8 times
-the replica-seconds. The burst was too light to separate the SLO. In those runs the
-HPA undid croft's scale-up, up to seven times in one run.
+### HPA against croft on hotel-reservation (`main-*`)
+
+Burst 10 → 150 → 10 RPS (scale 1, 120 s burst), open loop, `--probes relaxed`,
+frontend pinned to one node, collector `croft-collector:operands`. Five
+repetitions of four arms, interleaved, on 2026-11-29/30. Scored with
+`run.py compare --prefix main-`.
+
+| Mean ± sd, n=5 | static, 7 pods | HPA | croft | croft-step |
+|---|---|---|---|---|
+| first scale-up after the burst | – | 39.0 ± 6.4 s | 11.7 ± 0.9 s | 13.2 ± 2.8 s |
+| first new pod Ready | – | 41.0 ± 5.9 s | 14.0 ± 2.1 s | 16.1 ± 4.7 s |
+| peak replicas | 7 | 3.6 | 7 | 7 |
+| seconds of the burst with p95 > 500 ms | 0 | 94.6 ± 8.6 | 30.4 ± 1.5 | 31.6 ± 3.2 |
+| failed fraction | 0.00 | 0.25 ± 0.06 | 0.09 ± 0.01 | 0.09 ± 0.03 |
+| replica-seconds | 6335 | 1991 | 3281 | 3275 |
+
+- Every croft run scaled before every HPA run, and the ranges of the four
+  timing and failure rows do not overlap. `f2-hr` (n=3) gave the same picture.
+- `croft-step` has the HPA's scale-up cap (4 pods or 100% per 15 s) and matches
+  croft, so the cap is not what slows the HPA. The HPA added one pod per 30–45 s:
+  the frontend's CPU request equals its limit, so a throttled pod reports at
+  most 100%, and at a 70% target one decision grows it by at most about 1.43×.
+  The burst ended before the HPA passed 4 pods.
+- croft also climbs in steps (issue #8): its rate counts answered requests, so
+  it rose 27 → 60 → 106 → 134 → 140/s as pods came. Polling every 2 s, it still
+  reached 7 pods about 40 s after its first scale-up.
+- croft used 1.65× the HPA's replica-seconds and about half of static's. Both
+  autoscalers fail requests until the first new pods are Ready.
+
+Limits, to state with any claim from this table:
+
+- The HPA runs at its defaults: a 70% target, request equal to limit, no
+  `behavior`. A tuned HPA has not been run.
+- One application, one step-shaped burst, one node, n=5.
+- The collector's own CPU cost is being measured (issue #71). It is the same in
+  every arm, but it is part of the calibration that sizes croft's pods.
+- One run with the HPA also scaling `rate` (`ar-none-1`, n=1) spent 93 s over
+  the SLO, as the HPA alone, at 6670 replica-seconds in all, more than static.
+
+Earlier, at scale 2 with three repetitions, croft scaled 5.6 s after the burst
+and the HPA 28.1 s; the burst was too light to separate the SLO, and the HPA
+running beside croft undid its scale-ups.
 
 On a sudden burst, no signal rose before the load arrived: the gain is acting at
 +4 to +6 s, not predicting.

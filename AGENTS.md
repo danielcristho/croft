@@ -21,7 +21,10 @@ code; read the others when the task touches their topic.
 | [agent/cluster.md](agent/cluster.md) | Lab cluster, access, disk, node images |
 
 The results so far support "croft reacts earlier". They do not support "croft
-predicts a burst" or "croft improves the SLO", so do not write those claims.
+predicts a burst", or "croft improves the SLO" as a general claim, so do not
+write those. On hotel-reservation's burst, against the HPA at its defaults,
+croft spent less time over the SLO; write that only with its scope (see
+agent/signals.md).
 
 Work as a critical peer: question weak claims and give a recommendation.
 
