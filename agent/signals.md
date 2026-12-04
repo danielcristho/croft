@@ -125,6 +125,9 @@ repetitions of four arms, interleaved, on 2026-11-29/30. Scored with
   the frontend's CPU request equals its limit, so a throttled pod reports at
   most 100%, and at a 70% target one decision grows it by at most about 1.43×.
   The burst ended before the HPA passed 4 pods.
+- `hpa-burstable` tests that explanation: the same HPA with a 100m request under
+  the 200m limit, so utilization can reach 200% and one decision can grow the
+  Deployment about 2.86×. See the next table.
 - croft also climbs in steps (issue #8): its rate counts answered requests, so
   it rose 27 → 60 → 106 → 134 → 140/s as pods came. Polling every 2 s, it still
   reached 7 pods about 40 s after its first scale-up.
@@ -134,12 +137,39 @@ repetitions of four arms, interleaved, on 2026-11-29/30. Scored with
 Limits, to state with any claim from this table:
 
 - The HPA runs at its defaults: a 70% target, request equal to limit, no
-  `behavior`. A tuned HPA has not been run.
+  `behavior`. One tuning has been run (`hpa-burstable`, below); a lower target
+  and the HPA's sync period have not.
 - One application, one step-shaped burst, one node, n=5.
-- The collector's own CPU cost is being measured (issue #71). It is the same in
-  every arm, but it is part of the calibration that sizes croft's pods.
+- The collector costs about 0.11–0.15 cores per node and does not measurably
+  raise the frontend's CPU per request (issue #71). It is the same in every arm.
 - One run with the HPA also scaling `rate` (`ar-none-1`, n=1) spent 93 s over
   the SLO, as the HPA alone, at 6670 replica-seconds in all, more than static.
+
+### A burstable HPA on hotel-reservation (`hb-*`)
+
+The `hpa-burstable` arm (issue #111): the HPA with the frontend's CPU request
+patched to 100m under its 200m limit, the 70% target unchanged, so the HPA aims
+at 70m per pod and a throttled pod reports up to 200%. Same burst and harness as
+`main-*`, five repetitions on 2026-12-04. Scored with
+`run.py compare --prefix main- hb-`.
+
+| Mean ± sd, n=5 | HPA | hpa-burstable | croft |
+|---|---|---|---|
+| first scale-up after the burst | 39.0 ± 6.4 s | 27.5 ± 4.8 s | 11.7 ± 0.9 s |
+| first new pod Ready | 41.0 ± 5.9 s | 28.7 ± 4.7 s | 14.0 ± 2.1 s |
+| peak replicas | 3.6 | 10, its `maxReplicas` | 7 |
+| seconds of the burst with p95 > 500 ms | 94.6 ± 8.6 | 44.0 ± 6.6 | 30.4 ± 1.5 |
+| failed fraction | 0.25 ± 0.06 | 0.16 ± 0.05 | 0.09 ± 0.01 |
+| replica-seconds | 1991 | 4253 | 3281 |
+
+- The HPA's steps grew as predicted: 1 → 3 → 6 → 8 → 10 in every run. Its first
+  scale-up also came earlier, because a 70% target of a 100m request is crossed
+  sooner.
+- It still scaled later than croft in every run (23.4–35.4 s against
+  10.4–12.8 s), and the timing, SLO and failure rows do not overlap croft's.
+- It overshot to 10 replicas where 7 serve the burst, so it used 1.3× croft's
+  replica-seconds for a worse result.
+- `hb-*` ran four days after `main-*`; cluster state can differ between them.
 
 Earlier, at scale 2 with three repetitions, croft scaled 5.6 s after the burst
 and the HPA 28.1 s; the burst was too light to separate the SLO, and the HPA

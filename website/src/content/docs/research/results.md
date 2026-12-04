@@ -32,7 +32,21 @@ An open-loop burst from 10 to 150 RPS for 120 s, five repetitions of each arm, i
 
 croft reacted earlier in every run. With the HPA's own scale-up cap it did the same, so what holds the HPA back is its signal, not its step size. The frontend's CPU request equals its limit, so a throttled pod reports at most 100%, and at a 70% target each HPA decision adds about 1.43× at most. croft paid for its speed with 1.65× the HPA's replica-seconds.
 
-These runs compare croft with an HPA at its defaults, on one application, one burst shape and one node. A tuned HPA has not been run, and the collector's own CPU cost is still being measured (issue #71).
+### A burstable HPA
+
+The same HPA with the frontend's CPU request lowered to 100m under its 200m limit, so a throttled pod reports up to 200% and one decision can grow the Deployment about 2.86×. Five repetitions, run four days after the table above.
+
+| Mean ± sd, n=5 | HPA | burstable HPA | croft |
+|---|---|---|---|
+| first scale-up after the burst | 39.0 ± 6.4 s | 27.5 ± 4.8 s | 11.7 ± 0.9 s |
+| seconds of the burst with p95 > 500 ms | 94.6 ± 8.6 | 44.0 ± 6.6 | 30.4 ± 1.5 |
+| failed fraction | 0.25 ± 0.06 | 0.16 ± 0.05 | 0.09 ± 0.01 |
+| peak replicas | 3.6 | 10, its maximum | 7 |
+| replica-seconds | 1991 | 4253 | 3281 |
+
+It reacted earlier than the default HPA and halved its time over the SLO, but it still scaled later than croft in every run, and it overshot to its maximum of 10 pods where 7 serve the burst.
+
+These runs cover one application, one burst shape and one node. One HPA tuning has been run; a lower target and the HPA's sync period have not. The collector costs about 0.11–0.15 cores per node and does not measurably raise the frontend's CPU per request (issue #71).
 
 ## Calibration
 
