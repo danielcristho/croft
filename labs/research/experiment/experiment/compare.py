@@ -223,10 +223,12 @@ def merge(previous: list[dict], scored: list[dict]) -> list[dict]:
 
 def run(prefixes: list[str], runs_path: Path = RUNS, output: Path = OUTPUT) -> None:
     scored = [run_metrics(record, ROOT / record["directory"]) for record in burst_records(runs_path, prefixes)]
+    # Read the rows already scored before opening the file: "w" truncates it, and the merge would start empty.
+    rows = merge(read_csv(output), scored)
     with output.open("w", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=["run_id", *ARM, *METRICS, *TARGET_METRICS], restval="", extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(merge(read_csv(output), scored))
+        writer.writerows(rows)
     for row in summarize(scored):
         print(f"{row['app']} {row['profile']} x{row['scale']:g}, probes {row['probes']}, {row['scaler']}"
               f"{', also ' + row['also_scaled'] if row['also_scaled'] else ''}{', concurrent' if row['concurrent'] else ''} (n={row['n']})")
