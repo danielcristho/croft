@@ -278,6 +278,29 @@ The `otel-demo` values were measured at its 300m limit, at 5, 10 and 15 RPS. `wr
 
 An earlier calibration measured 7.1 ms at 10 RPS; this one 18.4 ms at 10 RPS, and a run at 10 and 20 RPS 17.6 ms. hotel-reservation rose from 1.8 to 6.2 ms in the same period. The collector changed between them, to `croft-collector:operands`. That its probes cost the frontend this CPU is not verified.
 
+## Measure the collector's cost
+
+#71 measures it: one frontend pinned to a node, at constant loads, with three arms of the collector on that node. Every arm reads CPU from cAdvisor and node-exporter, so the arm without a collector reads the same way.
+
+| Arm | On the node |
+|---|---|
+| `current` | the `croft-collector` DaemonSet as deployed |
+| `old` | `croft-collector-old`, a copy of it with the image given by `--old-image`, writing its own dataset |
+| `none` | no collector |
+
+Build the collector from a5e9ad0, the commit before #52, and load it on the nodes first:
+
+```sh
+just samples load-image croft-collector:pre52
+just samples overhead otel-demo        # 3 repetitions of each arm, interleaved, at 10 and 15 RPS for 120 s
+just samples overhead hotel-reservation
+just samples overhead-check ov
+```
+
+The run labels the node `croft-overhead=old` or `=none` and keeps the current DaemonSet off a labelled node with a node affinity. Adding and removing that affinity restarts the collector on every node once each, so run it outside a series. A stopped series resumes: runs already in `data/overhead/runs.jsonl` are skipped. At the end, or on a failure, the node label, the affinity and `croft-collector-old` are removed.
+
+`overhead-check` prints CPU per answered request and node CPU per app, level and arm, with each arm's difference from `none`. A level that saturates the pod is left out. A difference within the arms' `[min, max]` answers nothing; add runs before deciding.
+
 ---
 
 # 9. Validate a calibration

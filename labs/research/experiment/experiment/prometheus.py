@@ -114,6 +114,18 @@ def query_range(query: str, start_s: int, end_s: int) -> list[dict]:
         return json.load(response)["data"]["result"]
 
 
+def query(expression: str, time_s: int) -> list[dict]:
+    params = urllib.parse.urlencode({"query": expression, "time": time_s})
+    with urllib.request.urlopen(f"{PROMETHEUS}/api/v1/query?{params}", timeout=30) as response:
+        return json.load(response)["data"]["result"]
+
+
+# value sums an instant query's vector at a time; None when it returns no stream.
+def value(expression: str, time_s: int) -> float | None:
+    result = query(expression, time_s)
+    return sum(float(stream["value"][1]) for stream in result) if result else None
+
+
 def series(query: str, start_s: int, end_s: int) -> dict[int, float]:
     """One value per timestamp, summed over every stream the query returns."""
     return series_by(query, (), start_s, end_s).get((), {})
