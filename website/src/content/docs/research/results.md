@@ -17,6 +17,23 @@ Measured on the three-node [lab cluster](/guides/lab-cluster/) with the [burst h
 
 The ramp rule (the episode in progress when the SLO breaks) was chosen after seeing the data; say so when citing it.
 
+## HPA against croft on hotel-reservation
+
+An open-loop burst from 10 to 150 RPS for 120 s, five repetitions of each arm, interleaved. `croft-step` is croft with the HPA's scale-up cap.
+
+| Mean ± sd, n=5 | static, 7 pods | HPA | croft | croft-step |
+|---|---|---|---|---|
+| first scale-up after the burst | – | 39.0 ± 6.4 s | 11.7 ± 0.9 s | 13.2 ± 2.8 s |
+| first new pod Ready | – | 41.0 ± 5.9 s | 14.0 ± 2.1 s | 16.1 ± 4.7 s |
+| peak replicas | 7 | 3.6 | 7 | 7 |
+| seconds of the burst with p95 > 500 ms | 0 | 94.6 ± 8.6 | 30.4 ± 1.5 | 31.6 ± 3.2 |
+| failed fraction | 0.00 | 0.25 ± 0.06 | 0.09 ± 0.01 | 0.09 ± 0.03 |
+| replica-seconds | 6335 | 1991 | 3281 | 3275 |
+
+croft reacted earlier in every run. With the HPA's own scale-up cap it did the same, so what holds the HPA back is its signal, not its step size. The frontend's CPU request equals its limit, so a throttled pod reports at most 100%, and at a 70% target each HPA decision adds about 1.43× at most. croft paid for its speed with 1.65× the HPA's replica-seconds.
+
+These runs compare croft with an HPA at its defaults, on one application, one burst shape and one node. A tuned HPA has not been run, and the collector's own CPU cost is still being measured (issue #71).
+
 ## Calibration
 
 The lab webapp costs 45–58 ms of CPU per request. Node calibration gives 38–64 ms and speed factors 1.000, 0.792 and 0.597.
@@ -25,7 +42,7 @@ The lab webapp costs 45–58 ms of CPU per request. Node calibration gives 38–
 
 - `sendto` counts answered requests, so a saturated pod shows its capacity, not the offered load. The missing signal is the queue of connections waiting to be accepted (issue #11).
 - `runqueue_s` fires with `sendto` and PSI on bursts (0.1–2.3 s) and tracks throttling per pod, but climbs with the pod count, so it does not size a burst.
-- The scaler runs next to the HPA (`--scaler croft`) but is not yet validated against it (issue #24).
+- The comparison above covers hotel-reservation. Online Boutique and the OpenTelemetry Demo still need recalibrating before their series (issue #24).
 
 ## Notebooks
 
