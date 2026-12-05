@@ -12,9 +12,14 @@ use std::{
 };
 
 use anyhow::Context;
+use ratatui::{
+    DefaultTerminal, Frame,
+    crossterm::event::{self, Event},
+    widgets::Paragraph,
+};
 
 use self::{
-    input::{Key, Keyboard, Scroll},
+    input::{Key, Scroll},
     view::Style,
 };
 use crate::{
@@ -24,7 +29,7 @@ use crate::{
         rows::{self, Line, Row},
     },
     runtime::{
-        ansi::{CLEAR_BELOW, CLEAR_LINE_END, ENTER_SCREEN, HOME, LEAVE_SCREEN},
+        ansi::{WHEEL_AS_ARROWS, WHEEL_OFF},
         signals,
     },
 };
@@ -34,7 +39,6 @@ const TAIL_BYTES: u64 = 4 * 1024 * 1024;
 const POLL_SPREAD_MS: u64 = 1_000;
 const NO_COLOR_ENV: &str = "NO_COLOR";
 const WAKE: Duration = Duration::from_millis(200);
-const DEFAULT_SIZE: (usize, usize) = (24, 80);
 
 // execute runs the top command: a scrolling view on a terminal, plain frames every interval seconds otherwise.
 pub fn execute(args: &TopArgs) -> anyhow::Result<()> {
@@ -63,118 +67,93 @@ pub fn execute(args: &TopArgs) -> anyhow::Result<()> {
     }
 }
 
-// interactive reads the dataset every interval and redraws on new rows, a key or a resize, until q.
+// interactive reads the dataset every interval and redraws until q; ratatui writes only the cells that changed.
 fn interactive(args: &TopArgs, style: &Style, cores: usize) -> anyhow::Result<()> {
     let path = &args.dataset.dataset;
     let interval = Duration::from_secs(args.interval);
-    let _screen = Screen::enter();
-    let mut keyboard = Keyboard::enter();
-    let mut stdout = std::io::stdout();
-    let mut scroll = Scroll::default();
     let mut poll = newest_poll(read_tail(path)?);
     let mut next_read = Instant::now() + interval;
-    let mut size = (0, 0);
-    let mut dirty = true;
+    let mut scroll = Scroll::default();
+    let mut screen = Screen::enter()?;
     loop {
         if Instant::now() >= next_read {
             poll = newest_poll(read_tail(path)?);
             next_read = Instant::now() + interval;
-            dirty = true;
         }
-        let current = terminal_size();
-        if current != size {
-            size = current;
-            dirty = true;
-        }
-        let (height, width) = size;
-        let visible = view::visible_rows(height);
-        if dirty {
-            scroll.fit(poll.len(), visible);
-            let frame = view::window(
-                style,
-                path,
-                &poll,
-                now_unix_ms() as u64,
-                cores,
-                scroll.offset(),
-                visible,
-            );
-            write!(stdout, "{}", redraw(&frame, height, width))?;
-            stdout.flush()?;
-            dirty = false;
-        }
+        let mut visible = 0;
+        screen.terminal.draw(|frame| {
+            visible = draw(frame, style, path, &poll, cores, &mut scroll);
+        })?;
         let wait = WAKE.min(next_read.saturating_duration_since(Instant::now()));
-        for key in keyboard.read(wait) {
-            if key == Key::Quit {
-                return Ok(());
+        if !event::poll(wait)? {
+            continue;
+        }
+        if let Event::Key(press) = event::read()? {
+            match input::key(press) {
+                Some(Key::Quit) => return Ok(()),
+                Some(key) => scroll.apply(key, poll.len(), visible),
+                None => {}
             }
-            scroll.apply(key, poll.len(), visible);
-            dirty = true;
         }
     }
 }
 
-// terminal_size asks the terminal for its rows and columns, since a resize can come at any time.
-fn terminal_size() -> (usize, usize) {
-    // SAFETY: winsize is plain data, and TIOCGWINSZ only writes to it.
-    let size = unsafe {
-        let mut size: libc::winsize = std::mem::zeroed();
-        match libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) {
-            0 => (size.ws_row as usize, size.ws_col as usize),
-            _ => (0, 0),
-        }
-    };
-    if size.0 == 0 || size.1 == 0 {
-        DEFAULT_SIZE
-    } else {
-        size
-    }
+// draw fits the scroll to the frame's height, renders the window, and returns how many rows it shows.
+fn draw(
+    frame: &mut Frame,
+    style: &Style,
+    path: &Path,
+    poll: &[Row],
+    cores: usize,
+    scroll: &mut Scroll,
+) -> usize {
+    let visible = view::visible_rows(frame.area().height as usize);
+    scroll.fit(poll.len(), visible);
+    let lines = view::window_lines(
+        path,
+        poll,
+        now_unix_ms() as u64,
+        cores,
+        scroll.offset(),
+        visible,
+    );
+    frame.render_widget(Paragraph::new(style.tui_lines(&lines)), frame.area());
+    visible
 }
 
-// redraw overwrites the previous frame in place instead of clearing, so the view does not flicker; no newline follows the last line, which would scroll the screen.
-fn redraw(frame: &str, height: usize, width: usize) -> String {
-    let lines: Vec<String> = frame
-        .lines()
-        .take(height)
-        .map(|line| format!("{}{CLEAR_LINE_END}", clip(line, width)))
-        .collect();
-    format!("{HOME}{}{CLEAR_BELOW}", lines.join("\n"))
+// Screen holds the terminal in raw mode on the alternate screen while top runs, and gives it back on any exit.
+struct Screen {
+    terminal: DefaultTerminal,
 }
-
-// clip drops the characters past width; colour codes take no width and all stay, so each reset still arrives.
-fn clip(line: &str, width: usize) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut shown = 0;
-    let mut escape = false;
-    for c in line.chars() {
-        if escape || c == '\x1b' {
-            out.push(c);
-            escape = c != 'm';
-        } else if shown < width {
-            out.push(c);
-            shown += 1;
-        }
-    }
-    out
-}
-
-// Screen holds the alternate screen while top runs on a terminal; piped output gets plain frames.
-struct Screen;
 
 impl Screen {
-    fn enter() -> Self {
-        print!("{ENTER_SCREEN}");
+    fn enter() -> anyhow::Result<Self> {
+        save_terminal();
+        let terminal = ratatui::try_init().context("open the terminal")?;
         signals::alternate_screen(true);
-        Self
+        print!("{WHEEL_AS_ARROWS}");
+        std::io::stdout().flush()?;
+        Ok(Self { terminal })
     }
 }
 
-// Drop leaves the alternate screen when top exits, so the terminal is restored to its previous state.
 impl Drop for Screen {
     fn drop(&mut self) {
-        print!("{LEAVE_SCREEN}");
+        print!("{WHEEL_OFF}");
         let _ = std::io::stdout().flush();
+        ratatui::restore();
         signals::alternate_screen(false);
+    }
+}
+
+// save_terminal hands the shell's settings to the signal handler, so SIGTERM leaves no raw terminal behind.
+fn save_terminal() {
+    // SAFETY: termios is plain data, filled by tcgetattr before use.
+    unsafe {
+        let mut settings: libc::termios = std::mem::zeroed();
+        if libc::tcgetattr(libc::STDIN_FILENO, &mut settings) == 0 {
+            signals::saved_terminal(settings);
+        }
     }
 }
 
@@ -241,17 +220,33 @@ mod tests {
     }
 
     #[test]
-    fn clip_counts_visible_characters_and_keeps_colour_codes() {
-        assert_eq!(clip("\x1b[31mabcd\x1b[0mef", 3), "\x1b[31mabc\x1b[0m");
-        assert_eq!(clip("ab", 3), "ab");
-    }
-
-    #[test]
-    fn redraw_overwrites_each_line_and_ends_without_a_newline() {
-        let drawn = redraw("a\nbb\nc\n", 2, 80);
-        assert_eq!(
-            drawn,
-            format!("{HOME}a{CLEAR_LINE_END}\nbb{CLEAR_LINE_END}{CLEAR_BELOW}")
-        );
+    fn draw_fits_the_rows_between_header_and_footer() {
+        let rows: Vec<Row> = (0..10).map(|tgid| row(3_000, tgid, 0.1)).collect();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 8)).unwrap();
+        let mut scroll = Scroll::default();
+        scroll.apply(Key::End, rows.len(), 3);
+        let mut visible = 0;
+        terminal
+            .draw(|frame| {
+                visible = draw(
+                    frame,
+                    &Style::new(false),
+                    Path::new("d"),
+                    &rows,
+                    4,
+                    &mut scroll,
+                )
+            })
+            .unwrap();
+        let screen = terminal.backend().buffer().clone();
+        let line = |y: u16| {
+            (0..screen.area.width)
+                .map(|x| screen[(x, y)].symbol().to_string())
+                .collect::<String>()
+        };
+        assert_eq!(visible, 3);
+        assert!(line(3).contains("TGID"));
+        assert!(line(7).trim_end().ends_with("8-10 of 10"));
     }
 }
