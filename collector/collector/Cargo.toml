@@ -27,6 +27,7 @@ tokio = { workspace = true, features = [
     "time",
 ] }
 zstd = { workspace = true }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 [build-dependencies]
 anyhow = { workspace = true }
 aya-build = { workspace = true }

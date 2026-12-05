@@ -2,6 +2,11 @@
 
 use std::path::Path;
 
+use ratatui::{
+    style::{Color, Modifier, Style as TuiStyle},
+    text::Line,
+};
+
 use crate::{
     pipeline::rows::Row,
     runtime::ansi::{
@@ -43,6 +48,82 @@ impl Style {
             format!("{code}{text}{RESET}")
         } else {
             text.to_string()
+        }
+    }
+
+    // tui gives a tone ratatui's style, as ansi() gives it an escape code; without colour every tone is plain.
+    fn tui(&self, tone: Tone) -> TuiStyle {
+        let plain = TuiStyle::default();
+        if !self.color {
+            return plain;
+        }
+        let bold = plain.add_modifier(Modifier::BOLD);
+        match tone {
+            Tone::Plain => plain,
+            Tone::Bold => bold,
+            Tone::Tgid => bold.fg(Color::Magenta),
+            Tone::Muted => plain.fg(Color::DarkGray),
+            Tone::Idle => plain.fg(Color::DarkGray).add_modifier(Modifier::DIM),
+            Tone::Green => plain.fg(Color::Green),
+            Tone::Yellow => plain.fg(Color::Yellow),
+            Tone::Red => plain.fg(Color::Red),
+            Tone::Syscall => plain.fg(Color::Cyan),
+            Tone::GpuOnset => bold.fg(Color::Green),
+            Tone::GpuHeld => bold.fg(Color::Yellow),
+            Tone::NoGpu => bold.fg(Color::Blue),
+            Tone::TitleBar => bold.fg(Color::Black).bg(Color::Cyan),
+            Tone::HeaderBar => bold.fg(Color::Black).bg(Color::Green),
+        }
+    }
+
+    // tui_lines turns the frame's lines into ratatui's, borrowing their text.
+    pub fn tui_lines<'a>(&self, lines: &'a [Vec<Span>]) -> Vec<Line<'a>> {
+        lines
+            .iter()
+            .map(|spans| {
+                Line::from(
+                    spans
+                        .iter()
+                        .map(|span| {
+                            ratatui::text::Span::styled(span.text.as_str(), self.tui(span.tone))
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .collect()
+    }
+}
+
+// Tone names what a piece of text means; ansi() and the terminal view each turn it into their own colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Bold,
+    Tgid,
+    Muted,
+    Idle,
+    Green,
+    Yellow,
+    Red,
+    Syscall,
+    GpuOnset,
+    GpuHeld,
+    NoGpu,
+    TitleBar,
+    HeaderBar,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Span {
+    pub text: String,
+    pub tone: Tone,
+}
+
+impl Span {
+    fn new(text: impl Into<String>, tone: Tone) -> Self {
+        Self {
+            text: text.into(),
+            tone,
         }
     }
 }
@@ -103,15 +184,12 @@ const COLUMNS: [Column; 8] = [
 
 // render builds the frame of croft top, with a title bar, meters, and a table of processes.
 pub fn render(style: &Style, path: &Path, poll: &[Row], now_ms: u64, cores: usize) -> String {
-    let mut out = title(style, path, poll, now_ms);
-    out.push_str(&meters(style, poll, cores));
-    out.push('\n');
-    out.push_str(&header(style));
-    for row in poll {
-        out.push_str(&line(style, row));
-        out.push('\n');
-    }
-    out
+    let mut lines = head(path, poll, now_ms, cores);
+    lines.extend(poll.iter().map(row_spans));
+    lines
+        .iter()
+        .map(|spans| paint_spans(style, spans) + "\n")
+        .collect()
 }
 
 // visible_rows returns how many process rows fit under the header and above the footer.
@@ -119,59 +197,59 @@ pub fn visible_rows(height: usize) -> usize {
     height.saturating_sub(HEAD_LINES + FOOT_LINES)
 }
 
-// window keeps the header in place and shows the rows from offset, with the keys in the footer.
-pub fn window(
-    style: &Style,
+// window_lines keeps the header in place and shows the rows from offset, with the keys in the footer.
+pub fn window_lines(
     path: &Path,
     poll: &[Row],
     now_ms: u64,
     cores: usize,
     offset: usize,
     visible: usize,
-) -> String {
-    let mut out = title(style, path, poll, now_ms);
-    out.push_str(&meters(style, poll, cores));
-    out.push('\n');
-    out.push_str(&header(style));
+) -> Vec<Vec<Span>> {
     let shown = &poll[offset.min(poll.len())..(offset + visible).min(poll.len())];
-    for row in shown {
-        out.push_str(&line(style, row));
-        out.push('\n');
-    }
-    let first = if shown.is_empty() { 0 } else { offset + 1 };
-    let keys = format!(
-        "q quit  arrows, PgUp, PgDn, Home, End scroll  {first}-{} of {}",
-        if shown.is_empty() {
-            0
-        } else {
-            offset + shown.len()
-        },
-        poll.len()
-    );
-    out.push_str(&style.paint(GREY, &keys));
-    out
+    let mut lines = head(path, poll, now_ms, cores);
+    lines.extend(shown.iter().map(row_spans));
+    lines.push(footer(offset, shown.len(), poll.len()));
+    lines
+}
+
+// head holds the HEAD_LINES lines above the rows: title, meters, a gap, and the column titles.
+fn head(path: &Path, poll: &[Row], now_ms: u64, cores: usize) -> Vec<Vec<Span>> {
+    vec![
+        title(path, poll, now_ms),
+        meters(poll, cores),
+        Vec::new(),
+        header(),
+    ]
 }
 
 // title shows the path, number of processes, and age of the newest row, in red if stale.
-fn title(style: &Style, path: &Path, poll: &[Row], now_ms: u64) -> String {
+fn title(path: &Path, poll: &[Row], now_ms: u64) -> Vec<Span> {
     let age = match poll.first() {
-        None => style.paint(RED, "no rows"),
+        None => Span::new("no rows", Tone::Red),
         Some(row) => {
             let age_ms = now_ms.saturating_sub(row.unix_ms);
-            let text = format!("newest row {}s ago", age_ms / 1000);
-            style.paint(if age_ms > STALE_MS { RED } else { GREEN }, &text)
+            let tone = if age_ms > STALE_MS {
+                Tone::Red
+            } else {
+                Tone::Green
+            };
+            Span::new(format!("newest row {}s ago", age_ms / 1000), tone)
         }
     };
-    format!(
-        "{} {}  {} processes  {age}\n",
-        style.paint(BAR_TITLE, " croft top "),
-        style.paint(GREY, &path.display().to_string()),
-        style.paint(BOLD, &poll.len().to_string()),
-    )
+    vec![
+        Span::new(" croft top ", Tone::TitleBar),
+        Span::new(" ", Tone::Plain),
+        Span::new(path.display().to_string(), Tone::Muted),
+        Span::new("  ", Tone::Plain),
+        Span::new(poll.len().to_string(), Tone::Bold),
+        Span::new(" processes  ", Tone::Plain),
+        age,
+    ]
 }
 
 // meters sums the poll like htop's header: CPU against the host's cores, memory, and processes per workload.
-fn meters(style: &Style, poll: &[Row], cores: usize) -> String {
+fn meters(poll: &[Row], cores: usize) -> Vec<Span> {
     let cpu: f64 = poll
         .iter()
         .map(|row| row.usage.cpu_cores.unwrap_or(0.0))
@@ -181,138 +259,204 @@ fn meters(style: &Style, poll: &[Row], cores: usize) -> String {
         .map(|row| row.usage.rss_bytes.unwrap_or(0) as f64)
         .sum();
     let count = |workload: &str| poll.iter().filter(|row| row.workload == workload).count();
-    format!(
-        "{}{}{} {} / {cores} cores   {} {:.1} GiB   {} {}  {} {}  {} {}\n",
-        style.paint(BOLD, "CPU ["),
-        bar(style, cpu / cores.max(1) as f64, METER_CELLS),
-        style.paint(BOLD, "]"),
-        style.paint(BOLD, &format!("{cpu:.2}")),
-        style.paint(BOLD, "RSS"),
-        rss / GIB,
-        style.paint(BOLD_GREEN, "gpu-onset"),
-        count("gpu-onset"),
-        style.paint(BOLD_YELLOW, "gpu-held"),
-        count("gpu-held"),
-        style.paint(BOLD_BLUE, "no-gpu"),
-        count("no-gpu"),
-    )
+    let mut spans = vec![Span::new("CPU [", Tone::Bold)];
+    spans.extend(bar_spans(cpu / cores.max(1) as f64, METER_CELLS));
+    spans.extend([
+        Span::new("]", Tone::Bold),
+        Span::new(" ", Tone::Plain),
+        Span::new(format!("{cpu:.2}"), Tone::Bold),
+        Span::new(format!(" / {cores} cores   "), Tone::Plain),
+        Span::new("RSS", Tone::Bold),
+        Span::new(format!(" {:.1} GiB   ", rss / GIB), Tone::Plain),
+        Span::new("gpu-onset", Tone::GpuOnset),
+        Span::new(format!(" {}  ", count("gpu-onset")), Tone::Plain),
+        Span::new("gpu-held", Tone::GpuHeld),
+        Span::new(format!(" {}  ", count("gpu-held")), Tone::Plain),
+        Span::new("no-gpu", Tone::NoGpu),
+        Span::new(format!(" {}", count("no-gpu")), Tone::Plain),
+    ]);
+    spans
 }
 
-// bar fills cells by fraction; each cell takes the colour of its position, green to red, as btop draws its meters.
-fn bar(style: &Style, fraction: f64, cells: usize) -> String {
+// bar_spans fills cells by fraction; each cell takes the tone of its position, green to red.
+fn bar_spans(fraction: f64, cells: usize) -> Vec<Span> {
     let filled = ((fraction.clamp(0.0, 1.0) * cells as f64).round() as usize).min(cells);
-    let mut out = String::new();
-    for cell in 0..cells {
-        if cell >= filled {
-            out.push_str(&style.paint(DIM_GREY, "·"));
-            continue;
-        }
-        let position = cell as f64 / cells as f64;
-        let code = if position >= 0.8 {
-            RED
-        } else if position >= 0.5 {
-            YELLOW
-        } else {
-            GREEN
-        };
-        out.push_str(&style.paint(code, "|"));
-    }
-    out
+    (0..cells)
+        .map(|cell| {
+            if cell >= filled {
+                return Span::new("·", Tone::Idle);
+            }
+            let position = cell as f64 / cells as f64;
+            let tone = if position >= 0.8 {
+                Tone::Red
+            } else if position >= 0.5 {
+                Tone::Yellow
+            } else {
+                Tone::Green
+            };
+            Span::new("|", tone)
+        })
+        .collect()
 }
 
 // header shows the column titles, with the rightmost column showing the top syscalls per second.
-fn header(style: &Style) -> String {
-    let cells: Vec<String> = COLUMNS
+fn header() -> Vec<Span> {
+    let titles: Vec<String> = COLUMNS
         .iter()
         .map(|column| pad(column.title, column))
         .collect();
-    let text = format!("{}  {:<24}", cells.join(" "), "TOP SYSCALLS/S");
-    format!("{}\n", style.paint(BAR_HEADER, &text))
+    vec![Span::new(
+        format!("{}  {:<24}", titles.join(" "), "TOP SYSCALLS/S"),
+        Tone::HeaderBar,
+    )]
 }
 
-// line shows a row of the process table, with the rightmost column showing the top syscalls per second.
-fn line(style: &Style, row: &Row) -> String {
+// row_spans lays a row's cells out on one line, with the top syscalls after a wider gap.
+fn row_spans(row: &Row) -> Vec<Span> {
+    let mut cells = cells(row);
+    let syscalls = cells.pop().unwrap_or_default();
+    let mut spans = Vec::new();
+    for (index, cell) in cells.into_iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::new(" ", Tone::Plain));
+        }
+        spans.extend(cell);
+    }
+    spans.push(Span::new("  ", Tone::Plain));
+    spans.extend(syscalls);
+    spans
+}
+
+// footer names the keys and which rows are on screen.
+fn footer(offset: usize, shown: usize, total: usize) -> Vec<Span> {
+    let (first, last) = if shown == 0 {
+        (0, 0)
+    } else {
+        (offset + 1, offset + shown)
+    };
+    vec![Span::new(
+        format!("q quit  arrows, PgUp, PgDn, Home, End scroll  {first}-{last} of {total}"),
+        Tone::Muted,
+    )]
+}
+
+// cells holds a row's text and tones, one entry per column and a last one for the top syscalls, padded but not coloured.
+pub fn cells(row: &Row) -> Vec<Vec<Span>> {
     let cgroup = row.cgroup_usage.as_ref();
     let cpu = row.usage.cpu_cores;
     let throttled = cgroup
         .and_then(|usage| usage.cpu_throttled_fraction)
         .map(|fraction| fraction * 100.0);
     let pressure = cgroup.and_then(|usage| usage.cpu_pressure_avg10);
-    let cells = [
-        style.paint(BOLD_MAGENTA, &pad(&row.tgid.to_string(), &COLUMNS[0])),
-        style.paint(
-            BOLD,
-            &pad(row.process.comm.as_deref().unwrap_or("?"), &COLUMNS[1]),
+    let mut cpu_cell = vec![
+        Span::new(
+            format!("{:>5}", number(cpu, 2)),
+            level(cpu, CPU_HIGH, CPU_MID, CPU_IDLE),
         ),
-        style.paint(
-            GREY,
-            &pad(
+        Span::new(" ", Tone::Plain),
+    ];
+    cpu_cell.extend(bar_spans(cpu.unwrap_or(0.0), CPU_CELLS));
+    vec![
+        vec![Span::new(
+            pad(&row.tgid.to_string(), &COLUMNS[0]),
+            Tone::Tgid,
+        )],
+        vec![Span::new(
+            pad(row.process.comm.as_deref().unwrap_or("?"), &COLUMNS[1]),
+            Tone::Bold,
+        )],
+        vec![Span::new(
+            pad(
                 row.process.container_id.as_deref().unwrap_or("-"),
                 &COLUMNS[2],
             ),
-        ),
-        style.paint(
-            workload_color(&row.workload),
-            &pad(&row.workload, &COLUMNS[3]),
-        ),
-        format!(
-            "{} {}",
-            style.paint(
-                level(cpu, CPU_HIGH, CPU_MID, CPU_IDLE),
-                &format!("{:>5}", number(cpu, 2))
+            Tone::Muted,
+        )],
+        vec![Span::new(
+            pad(&row.workload, &COLUMNS[3]),
+            workload_tone(&row.workload),
+        )],
+        cpu_cell,
+        vec![Span::new(
+            pad(
+                &number(row.usage.rss_bytes.map(|bytes| bytes as f64 / MIB), 0),
+                &COLUMNS[5],
             ),
-            bar(style, cpu.unwrap_or(0.0), CPU_CELLS)
-        ),
-        pad(
-            &number(row.usage.rss_bytes.map(|bytes| bytes as f64 / MIB), 0),
-            &COLUMNS[5],
-        ),
-        style.paint(
+            Tone::Plain,
+        )],
+        vec![Span::new(
+            pad(&number(throttled, 0), &COLUMNS[6]),
             level(throttled, THROTTLED_HIGH, THROTTLED_MID, 0.0),
-            &pad(&number(throttled, 0), &COLUMNS[6]),
-        ),
-        style.paint(
+        )],
+        vec![Span::new(
+            pad(&number(pressure, 1), &COLUMNS[7]),
             level(pressure, PSI_HIGH, PSI_MID, 0.0),
-            &pad(&number(pressure, 1), &COLUMNS[7]),
-        ),
-    ];
-    format!("{}  {}", cells.join(" "), top_syscalls(style, row))
+        )],
+        syscall_spans(row),
+    ]
 }
 
-// workload_color picks a colour for the workload column, to match the meters.
-fn workload_color(workload: &str) -> &'static str {
-    match workload {
-        "gpu-onset" => BOLD_GREEN,
-        "gpu-held" => BOLD_YELLOW,
-        "no-gpu" => BOLD_BLUE,
-        _ => BOLD,
+// ansi maps a tone to its escape code; plain text is written as is.
+fn ansi(tone: Tone) -> Option<&'static str> {
+    match tone {
+        Tone::Plain => None,
+        Tone::Bold => Some(BOLD),
+        Tone::Tgid => Some(BOLD_MAGENTA),
+        Tone::Muted => Some(GREY),
+        Tone::Idle => Some(DIM_GREY),
+        Tone::Green => Some(GREEN),
+        Tone::Yellow => Some(YELLOW),
+        Tone::Red => Some(RED),
+        Tone::Syscall => Some(CYAN),
+        Tone::GpuOnset => Some(BOLD_GREEN),
+        Tone::GpuHeld => Some(BOLD_YELLOW),
+        Tone::NoGpu => Some(BOLD_BLUE),
+        Tone::TitleBar => Some(BAR_TITLE),
+        Tone::HeaderBar => Some(BAR_HEADER),
     }
 }
 
-// level picks red at or above high, yellow at or above mid, green above idle, and grey for idle or missing values.
-fn level(value: Option<f64>, high: f64, mid: f64, idle: f64) -> &'static str {
-    match value {
-        Some(v) if v >= high => RED,
-        Some(v) if v >= mid => YELLOW,
-        Some(v) if v > idle => GREEN,
-        _ => DIM_GREY,
-    }
-}
-
-// top_syscalls shows the top syscalls per second, up to a limit, with the syscall name in cyan and the rate in plain text.
-fn top_syscalls(style: &Style, row: &Row) -> String {
-    row.syscalls
+fn paint_spans(style: &Style, spans: &[Span]) -> String {
+    spans
         .iter()
-        .take(TOP_SYSCALLS)
-        .map(|rate| {
-            format!(
-                "{}{}",
-                style.paint(CYAN, &format!("{}:", rate.name)),
-                format_args!("{:.0}", rate.rate_per_sec)
-            )
+        .map(|span| match ansi(span.tone) {
+            Some(code) => style.paint(code, &span.text),
+            None => span.text.clone(),
         })
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect()
+}
+
+// workload_tone picks a tone for the workload column, to match the meters.
+fn workload_tone(workload: &str) -> Tone {
+    match workload {
+        "gpu-onset" => Tone::GpuOnset,
+        "gpu-held" => Tone::GpuHeld,
+        "no-gpu" => Tone::NoGpu,
+        _ => Tone::Bold,
+    }
+}
+
+// level picks red at or above high, yellow at or above mid, green above idle, and idle for idle or missing values.
+fn level(value: Option<f64>, high: f64, mid: f64, idle: f64) -> Tone {
+    match value {
+        Some(v) if v >= high => Tone::Red,
+        Some(v) if v >= mid => Tone::Yellow,
+        Some(v) if v > idle => Tone::Green,
+        _ => Tone::Idle,
+    }
+}
+
+// syscall_spans shows the top syscalls per second, up to a limit, with the syscall name in cyan and the rate in plain text.
+fn syscall_spans(row: &Row) -> Vec<Span> {
+    let mut spans = Vec::new();
+    for (index, rate) in row.syscalls.iter().take(TOP_SYSCALLS).enumerate() {
+        if index > 0 {
+            spans.push(Span::new(" ", Tone::Plain));
+        }
+        spans.push(Span::new(format!("{}:", rate.name), Tone::Syscall));
+        spans.push(Span::new(format!("{:.0}", rate.rate_per_sec), Tone::Plain));
+    }
+    spans
 }
 
 // pad truncates and aligns plain text before it is painted, so colour codes never count toward the width.
@@ -357,20 +501,20 @@ mod tests {
         }
     }
 
+    fn window(rows: &[Row], offset: usize, visible: usize) -> String {
+        window_lines(Path::new("d"), rows, 10_000, 4, offset, visible)
+            .iter()
+            .map(|spans| paint_spans(&Style::new(false), spans))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[test]
     fn window_keeps_the_header_and_fits_the_height() {
         let mut rows: Vec<Row> = (0..10).map(|_| row("no-gpu", 0.1)).collect();
         rows[3].tgid = 333;
         let height = 8;
-        let frame = window(
-            &Style::new(false),
-            Path::new("d"),
-            &rows,
-            10_000,
-            4,
-            3,
-            visible_rows(height),
-        );
+        let frame = window(&rows, 3, visible_rows(height));
         let lines: Vec<&str> = frame.lines().collect();
         assert_eq!(lines.len(), height);
         assert!(lines[3].contains("TGID"));
@@ -380,8 +524,7 @@ mod tests {
 
     #[test]
     fn window_without_rows_shows_none() {
-        let frame = window(&Style::new(false), Path::new("d"), &[], 10_000, 4, 5, 3);
-        assert!(frame.ends_with("0-0 of 0"));
+        assert!(window(&[], 5, 3).ends_with("0-0 of 0"));
     }
 
     #[test]
@@ -421,23 +564,32 @@ mod tests {
 
     #[test]
     fn levels_follow_the_thresholds() {
-        for (value, code) in [
-            (Some(0.95), RED),
-            (Some(0.6), YELLOW),
-            (Some(0.2), GREEN),
-            (Some(0.0), DIM_GREY),
-            (None, DIM_GREY),
+        for (value, tone) in [
+            (Some(0.95), Tone::Red),
+            (Some(0.6), Tone::Yellow),
+            (Some(0.2), Tone::Green),
+            (Some(0.0), Tone::Idle),
+            (None, Tone::Idle),
         ] {
-            assert_eq!(level(value, CPU_HIGH, CPU_MID, CPU_IDLE), code, "{value:?}");
+            assert_eq!(level(value, CPU_HIGH, CPU_MID, CPU_IDLE), tone, "{value:?}");
         }
     }
 
     #[test]
+    fn cells_carry_a_column_each_and_the_syscalls_last() {
+        let cells = cells(&row("gpu-held", 0.95));
+        assert_eq!(cells.len(), COLUMNS.len() + 1);
+        assert_eq!(cells[3][0].tone, Tone::GpuHeld);
+        assert_eq!(cells[4][0], Span::new(" 0.95", Tone::Red));
+        assert!(cells.last().unwrap().is_empty());
+    }
+
+    #[test]
     fn bars_fill_by_fraction() {
-        let plain = Style::new(false);
-        assert_eq!(bar(&plain, 0.5, 4), "||··");
-        assert_eq!(bar(&plain, 2.0, 4), "||||");
-        assert_eq!(bar(&plain, -1.0, 4), "····");
+        let bar = |fraction| paint_spans(&Style::new(false), &bar_spans(fraction, 4));
+        assert_eq!(bar(0.5), "||··");
+        assert_eq!(bar(2.0), "||||");
+        assert_eq!(bar(-1.0), "····");
     }
 
     #[test]

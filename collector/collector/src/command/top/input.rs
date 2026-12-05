@@ -1,33 +1,4 @@
-//! Keys of croft top, read from the terminal without line buffering.
-
-use std::{io::IsTerminal, thread, time::Duration};
-
-use crate::runtime::signals;
-
-const READ_BYTES: usize = 64;
-const SEQUENCES: [(&[u8], Key); 21] = [
-    (b"\x1b[A", Key::Up),
-    (b"\x1bOA", Key::Up),
-    (b"\x1b[B", Key::Down),
-    (b"\x1bOB", Key::Down),
-    (b"\x1b[5~", Key::PageUp),
-    (b"\x1b[6~", Key::PageDown),
-    (b"\x1b[H", Key::Home),
-    (b"\x1bOH", Key::Home),
-    (b"\x1b[1~", Key::Home),
-    (b"\x1b[F", Key::End),
-    (b"\x1bOF", Key::End),
-    (b"\x1b[4~", Key::End),
-    (b"q", Key::Quit),
-    (b"Q", Key::Quit),
-    (b"k", Key::Up),
-    (b"j", Key::Down),
-    (b"b", Key::PageUp),
-    (b" ", Key::PageDown),
-    (b"f", Key::PageDown),
-    (b"g", Key::Home),
-    (b"G", Key::End),
-];
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
@@ -40,31 +11,24 @@ pub enum Key {
     End,
 }
 
-// parse skips bytes it does not know, so an unknown escape sequence does nothing.
-fn parse(mut bytes: &[u8]) -> Vec<Key> {
-    let mut keys = Vec::new();
-    while !bytes.is_empty() {
-        match SEQUENCES.iter().find(|(seq, _)| bytes.starts_with(seq)) {
-            Some((seq, key)) => {
-                keys.push(*key);
-                bytes = &bytes[seq.len()..];
-            }
-            None if bytes[0] == 0x1b => bytes = skip_escape(bytes),
-            None => bytes = &bytes[1..],
-        }
+// key maps a key press to what it does; raw mode turns Ctrl-C into a key, so it quits here.
+pub fn key(event: KeyEvent) -> Option<Key> {
+    if event.kind != KeyEventKind::Press {
+        return None;
     }
-    keys
-}
-
-// skip_escape drops a whole unknown sequence, so its letters do not read as keys.
-fn skip_escape(bytes: &[u8]) -> &[u8] {
-    if bytes.get(1) != Some(&b'[') {
-        return &bytes[1..];
+    if event.modifiers.contains(KeyModifiers::CONTROL) {
+        return (event.code == KeyCode::Char('c')).then_some(Key::Quit);
     }
-    let end = bytes[2..]
-        .iter()
-        .position(|byte| (0x40..=0x7e).contains(byte));
-    end.map_or(&[], |end| &bytes[end + 3..])
+    Some(match event.code {
+        KeyCode::Char('q' | 'Q') => Key::Quit,
+        KeyCode::Up | KeyCode::Char('k') => Key::Up,
+        KeyCode::Down | KeyCode::Char('j') => Key::Down,
+        KeyCode::PageUp | KeyCode::Char('b') => Key::PageUp,
+        KeyCode::PageDown | KeyCode::Char(' ' | 'f') => Key::PageDown,
+        KeyCode::Home | KeyCode::Char('g') => Key::Home,
+        KeyCode::End | KeyCode::Char('G') => Key::End,
+        _ => return None,
+    })
 }
 
 // Scroll is the first process row on screen, kept inside the rows of the current poll.
@@ -96,105 +60,34 @@ impl Scroll {
     }
 }
 
-// Keyboard turns off line buffering and echo while top runs; without a terminal on stdin no keys arrive.
-pub struct Keyboard {
-    saved: Option<libc::termios>,
-    open: bool,
-}
-
-impl Keyboard {
-    pub fn enter() -> Self {
-        let saved = std::io::stdin().is_terminal().then(raw_mode).flatten();
-        Self {
-            saved,
-            open: saved.is_some(),
-        }
-    }
-
-    // read waits up to timeout and returns the keys pressed.
-    pub fn read(&mut self, timeout: Duration) -> Vec<Key> {
-        if !self.open {
-            thread::sleep(timeout);
-            return Vec::new();
-        }
-        let mut stdin = libc::pollfd {
-            fd: libc::STDIN_FILENO,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: stdin points to one valid pollfd for the length of the call.
-        let ready = unsafe { libc::poll(&mut stdin, 1, timeout.as_millis() as libc::c_int) };
-        if ready <= 0 {
-            return Vec::new();
-        }
-        let mut bytes = [0u8; READ_BYTES];
-        // SAFETY: the buffer is valid for READ_BYTES bytes.
-        let count =
-            unsafe { libc::read(libc::STDIN_FILENO, bytes.as_mut_ptr().cast(), READ_BYTES) };
-        if count <= 0 {
-            self.open = false;
-            return Vec::new();
-        }
-        parse(&bytes[..count as usize])
-    }
-}
-
-// Drop puts the terminal back, so the shell echoes again after top exits.
-impl Drop for Keyboard {
-    fn drop(&mut self) {
-        if let Some(saved) = &self.saved {
-            // SAFETY: saved came from tcgetattr on the same descriptor.
-            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, saved) };
-        }
-    }
-}
-
-// raw_mode returns the previous settings. Ctrl-C stays a signal; Ctrl-Z is off, since a stopped top would leave the screen behind.
-fn raw_mode() -> Option<libc::termios> {
-    // SAFETY: termios is plain data, filled by tcgetattr before use.
-    unsafe {
-        let mut settings: libc::termios = std::mem::zeroed();
-        if libc::tcgetattr(libc::STDIN_FILENO, &mut settings) != 0 {
-            return None;
-        }
-        signals::saved_terminal(settings);
-        let saved = settings;
-        settings.c_lflag &= !(libc::ICANON | libc::ECHO);
-        settings.c_cc[libc::VSUSP] = 0;
-        settings.c_cc[libc::VMIN] = 1;
-        settings.c_cc[libc::VTIME] = 0;
-        if libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &settings) != 0 {
-            return None;
-        }
-        Some(saved)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn parse_reads_letters_and_escape_sequences() {
-        assert_eq!(
-            parse(b"q\x1b[A\x1bOB\x1b[5~\x1b[6~gG"),
-            [
-                Key::Quit,
-                Key::Up,
-                Key::Down,
-                Key::PageUp,
-                Key::PageDown,
-                Key::Home,
-                Key::End
-            ]
-        );
+    fn keys_map_letters_and_named_keys() {
+        let press = |code| key(KeyEvent::new(code, KeyModifiers::NONE));
+        assert_eq!(press(KeyCode::Char('q')), Some(Key::Quit));
+        assert_eq!(press(KeyCode::Up), Some(Key::Up));
+        assert_eq!(press(KeyCode::Char('j')), Some(Key::Down));
+        assert_eq!(press(KeyCode::PageDown), Some(Key::PageDown));
+        assert_eq!(press(KeyCode::Char('G')), Some(Key::End));
+        assert_eq!(press(KeyCode::Char('x')), None);
     }
 
     #[test]
-    fn parse_skips_unknown_sequences_whole() {
-        assert_eq!(parse(b"\x1b[1;5Qx\x1b[A"), [Key::Up]);
-        assert_eq!(parse(b"\x1b[1;5"), []);
-        assert_eq!(parse(b"\x1b"), []);
+    fn ctrl_c_quits_and_releases_do_nothing() {
+        assert_eq!(
+            key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+            Some(Key::Quit)
+        );
+        assert_eq!(
+            key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL)),
+            None
+        );
+        let mut release = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
+        release.kind = KeyEventKind::Release;
+        assert_eq!(key(release), None);
     }
 
     #[test]
