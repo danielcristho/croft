@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0](https://github.com/danielcristho/croft/compare/v0.5.0...v0.6.0) (2026-12-05)
+
+
+### Features
+
+* **collector:** draw croft top with ratatui ([#116](https://github.com/danielcristho/croft/issues/116)) ([f845e8b](https://github.com/danielcristho/croft/commit/f845e8b08b0183fb742e5158ef2b0dc2a404ac01))
+* **collector:** eBPF map drops per site on /metrics ([#94](https://github.com/danielcristho/croft/issues/94)) ([6fa0711](https://github.com/danielcristho/croft/commit/6fa07114a5562d208354fa7af9087eb8f70af2c3))
+* **collector:** optional scale-up cap as the HPA's default policies ([#85](https://github.com/danielcristho/croft/issues/85)) ([7203803](https://github.com/danielcristho/croft/commit/72038035f80ce0cd1d88d61a7e97ad41aca09e12))
+* **labs:** croft-step arm with the HPA's scale-up cap ([#87](https://github.com/danielcristho/croft/issues/87)) ([3bb3960](https://github.com/danielcristho/croft/commit/3bb3960c11acae3f3cf9aaf722e38ddf945cfe36))
+* **labs:** export in-flight, accept queue, PSI and throttling signals ([#95](https://github.com/danielcristho/croft/issues/95)) ([c185477](https://github.com/danielcristho/croft/commit/c185477e0afcade0a01c99878ee0d3d8a471333f))
+* **labs:** hpa-burstable arm patches the app's CPU request ([#112](https://github.com/danielcristho/croft/issues/112)) ([9d02135](https://github.com/danielcristho/croft/commit/9d021350f23f3d954f438e13c3d0d6c939298efb))
+* **labs:** measure the collector's CPU cost on one pinned frontend ([#97](https://github.com/danielcristho/croft/issues/97)) ([6991b70](https://github.com/danielcristho/croft/commit/6991b70899f4007720e2ff9ced2312d631091e93))
+* **labs:** record the harness's git commit in every run record ([#113](https://github.com/danielcristho/croft/issues/113)) ([231eb78](https://github.com/danielcristho/croft/commit/231eb78ac9306afeb83ff7096267069b836c1861))
+* **labs:** scale extra targets beside the app's own Deployment ([#92](https://github.com/danielcristho/croft/issues/92)) ([20d5e95](https://github.com/danielcristho/croft/commit/20d5e95d3344beebdb78d373c61d470148158e9c))
+* **labs:** series with static and croft-step arms ([#90](https://github.com/danielcristho/croft/issues/90)) ([93839d2](https://github.com/danielcristho/croft/commit/93839d2b89c52f10f7df027f71435ab372a8c5bc))
+
+
+### Bug Fixes
+
+* **collector:** read tcp tables only for processes that listen ([#99](https://github.com/danielcristho/croft/issues/99)) ([fd7ad02](https://github.com/danielcristho/croft/commit/fd7ad0225ef86b85f7ce455185ab06f060805c63))
+* **labs:** change only the probes a scaled container has ([#106](https://github.com/danielcristho/croft/issues/106)) ([ae3260e](https://github.com/danielcristho/croft/commit/ae3260ebcda4b9a470f6d0a7b69a4c2fa5d0989b))
+* **labs:** keep other prefixes' rows when compare rewrites compare.csv ([#110](https://github.com/danielcristho/croft/issues/110)) ([1417afb](https://github.com/danielcristho/croft/commit/1417afb6b0edc6558435aa59709e1b3d3264b3ed))
+* **labs:** recalibrate online-boutique's CPU per request ([#115](https://github.com/danielcristho/croft/issues/115)) ([1bc749c](https://github.com/danielcristho/croft/commit/1bc749c1c78fbd9d1b416c9936239c8723206a41))
+* **labs:** record the collector image and digests with every run ([#79](https://github.com/danielcristho/croft/issues/79)) ([136c273](https://github.com/danielcristho/croft/commit/136c2731094b6e0fef5ae8acd6d66e0f58070974))
+
 ## [0.5.0](https://github.com/danielcristho/croft/compare/v0.4.0...v0.5.0) (2026-11-24)
 
 
