@@ -65,9 +65,9 @@
     "scaler": {
       "syscall": "getpeername",
       "calls_per_request": 2.0,
-      "cpu_per_request_ms": 3.26
+      "cpu_per_request_ms": 11.28
     },
-    "scale": 1,
+    "scale": 0.6,
     "services": {
       "frontend": {"role": "gateway", "language": "go"},
       "adservice": {"role": "business", "language": "java"},
