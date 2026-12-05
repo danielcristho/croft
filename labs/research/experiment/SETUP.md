@@ -124,7 +124,7 @@ The 2 s poll dates from the collector's first version and was not tuned. eBPF ke
 | Application | Syscall | Calls per request | CPU per request (ms) |
 |---|---|---:|---:|
 | `hotel-reservation` | `write` | 11.4 | 1.6 |
-| `online-boutique` | `getpeername` | 2.0 | 3.26 |
+| `online-boutique` | `getpeername` | 2.0 | 11.28 |
 | `otel-demo` | `writev` | 5.32 | 5.64 |
 
 ## 5. Workloads

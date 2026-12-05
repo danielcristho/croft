@@ -267,12 +267,12 @@ The current values:
 | Application | `syscall` | `calls_per_request` | `cpu_per_request_ms` |
 |---|---|---:|---:|
 | `hotel-reservation` | `write` | 11.8 | 6.18 |
-| `online-boutique` | `getpeername` | 2.0 | 3.26 |
+| `online-boutique` | `getpeername` | 2.0 | 11.28 |
 | `otel-demo` | `writev` | 4.83 | 18.26 |
 
 The Go and Node.js frontends answer through `write` and `writev`. Take the syscall the calibration picks, not the one another application uses.
 
-Online Boutique's frontend calls `getpeername` twice per request at 5, 10 and 20 RPS, within 0.1%; `write` runs at about 38 per request and spreads 3.5%. Check in its first croft burst that croft's estimated RPS follows the client's.
+Online Boutique's frontend calls `getpeername` twice per request at 5, 10 and 15 RPS, within 0.2%; `write` runs at about 38 per request and spreads 3.5%. Check in its first croft burst that croft's estimated RPS follows the client's.
 
 The `otel-demo` values were measured at its 300m limit, at 5, 10 and 15 RPS. `writev` per request moved 4.5% across the levels. CPU per request fell from 21.4 to 15.0 ms, because the Node.js frontend spends about 50m whatever the load; each further request costs about 12 ms. The mean, 18.26 ms, therefore puts one pod's capacity at about 12 RPS at 70%, a little below the 13.5 RPS a line through the levels gives, so croft scales slightly early. 20 RPS ran the frontend at 91% of its limit and stops the calibration.
 
@@ -386,7 +386,7 @@ A good burst saturates one pod at least twice over and stays within ten pods:
 ```text
 hotel-reservation  --scale 1    10 → 150 → 10 RPS    23 RPS per pod    about 7 pods
 otel-demo          --scale 0.55 5.5 → 82.5 → 5.5 RPS 12 RPS per pod    about 7 pods
-online-boutique    --scale 1    10 → 150 → 10 RPS    43 RPS per pod    about 4 pods
+online-boutique    --scale 0.6  6 → 90 → 6 RPS       12 RPS per pod    about 7 pods
 ```
 
 For a new application or a changed manifest, find one pod's capacity first with a ramp at a fixed replica count:

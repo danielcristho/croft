@@ -14,5 +14,6 @@ scaler:
       deployment: frontend
       syscall: getpeername
       callsPerRequest: 2.0
-      cpuPerRequestMs: 3.26
+      # cpuPerRequestMs: 3.26
+      cpuPerRequestMs: 11.28
       dryRun: true
