@@ -193,7 +193,6 @@ const COLUMNS: [Column; 8] = [
 
 // render builds the frame of croft top, with a title bar, meters, and a table of processes.
 pub fn render(style: &Style, path: &Path, poll: &[Row], now_ms: u64, cores: usize) -> String {
-    // let mut lines = head(path, poll, now_ms, cores);
     let mut lines = head(path, poll, None, now_ms, cores);
     lines.extend(poll.iter().map(|row| row_spans(row, None)));
     lines
