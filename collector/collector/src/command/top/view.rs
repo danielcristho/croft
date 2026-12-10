@@ -7,6 +7,7 @@ use ratatui::{
     text::Line,
 };
 
+use super::history::{self, History};
 use crate::{
     pipeline::rows::Row,
     runtime::ansi::{
@@ -139,6 +140,14 @@ struct Column {
     align: Align,
 }
 
+// The sparkline follows the CPU column, so an 80-column terminal still shows it.
+const HISTORY_AT: usize = 5;
+const HISTORY: Column = Column {
+    title: "CPU 60S",
+    width: history::CELLS,
+    align: Align::Left,
+};
+
 const COLUMNS: [Column; 8] = [
     Column {
         title: "TGID",
@@ -184,8 +193,9 @@ const COLUMNS: [Column; 8] = [
 
 // render builds the frame of croft top, with a title bar, meters, and a table of processes.
 pub fn render(style: &Style, path: &Path, poll: &[Row], now_ms: u64, cores: usize) -> String {
-    let mut lines = head(path, poll, now_ms, cores);
-    lines.extend(poll.iter().map(row_spans));
+    // let mut lines = head(path, poll, now_ms, cores);
+    let mut lines = head(path, poll, None, now_ms, cores);
+    lines.extend(poll.iter().map(|row| row_spans(row, None)));
     lines
         .iter()
         .map(|spans| paint_spans(style, spans) + "\n")
@@ -201,25 +211,32 @@ pub fn visible_rows(height: usize) -> usize {
 pub fn window_lines(
     path: &Path,
     poll: &[Row],
+    history: &History,
     now_ms: u64,
     cores: usize,
     offset: usize,
     visible: usize,
 ) -> Vec<Vec<Span>> {
     let shown = &poll[offset.min(poll.len())..(offset + visible).min(poll.len())];
-    let mut lines = head(path, poll, now_ms, cores);
-    lines.extend(shown.iter().map(row_spans));
+    let mut lines = head(path, poll, Some(history), now_ms, cores);
+    lines.extend(shown.iter().map(|row| row_spans(row, Some(history))));
     lines.push(footer(offset, shown.len(), poll.len()));
     lines
 }
 
 // head holds the HEAD_LINES lines above the rows: title, meters, a gap, and the column titles.
-fn head(path: &Path, poll: &[Row], now_ms: u64, cores: usize) -> Vec<Vec<Span>> {
+fn head(
+    path: &Path,
+    poll: &[Row],
+    history: Option<&History>,
+    now_ms: u64,
+    cores: usize,
+) -> Vec<Vec<Span>> {
     vec![
         title(path, poll, now_ms),
         meters(poll, cores),
         Vec::new(),
-        header(),
+        header(history),
     ]
 }
 
@@ -300,21 +317,28 @@ fn bar_spans(fraction: f64, cells: usize) -> Vec<Span> {
 }
 
 // header shows the column titles, with the rightmost column showing the top syscalls per second.
-fn header() -> Vec<Span> {
-    let titles: Vec<String> = COLUMNS
+fn header(history: Option<&History>) -> Vec<Span> {
+    let mut titles: Vec<String> = COLUMNS
         .iter()
         .map(|column| pad(column.title, column))
         .collect();
+    if history.is_some() {
+        titles.insert(HISTORY_AT, pad(HISTORY.title, &HISTORY));
+    }
     vec![Span::new(
         format!("{}  {:<24}", titles.join(" "), "TOP SYSCALLS/S"),
         Tone::HeaderBar,
     )]
 }
 
-// row_spans lays a row's cells out on one line, with the top syscalls after a wider gap.
-fn row_spans(row: &Row) -> Vec<Span> {
+// row_spans lays a row's cells out on one line, the sparkline only with a history, and the top syscalls after a wider gap.
+fn row_spans(row: &Row, history: Option<&History>) -> Vec<Span> {
     let mut cells = cells(row);
     let syscalls = cells.pop().unwrap_or_default();
+    if let Some(history) = history {
+        let sparkline = history.sparkline(row.tgid);
+        cells.insert(HISTORY_AT, vec![Span::new(sparkline, Tone::Green)]);
+    }
     let mut spans = Vec::new();
     for (index, cell) in cells.into_iter().enumerate() {
         if index > 0 {
@@ -502,7 +526,8 @@ mod tests {
     }
 
     fn window(rows: &[Row], offset: usize, visible: usize) -> String {
-        window_lines(Path::new("d"), rows, 10_000, 4, offset, visible)
+        let history = History::from_rows(rows);
+        window_lines(Path::new("d"), rows, &history, 10_000, 4, offset, visible)
             .iter()
             .map(|spans| paint_spans(&Style::new(false), spans))
             .collect::<Vec<_>>()

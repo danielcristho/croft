@@ -1,5 +1,6 @@
 //! Live table of the processes in a dataset's newest poll.
 
+mod history;
 mod input;
 mod view;
 
@@ -19,6 +20,7 @@ use ratatui::{
 };
 
 use self::{
+    history::History,
     input::{Key, Scroll},
     view::Style,
 };
@@ -71,18 +73,18 @@ pub fn execute(args: &TopArgs) -> anyhow::Result<()> {
 fn interactive(args: &TopArgs, style: &Style, cores: usize) -> anyhow::Result<()> {
     let path = &args.dataset.dataset;
     let interval = Duration::from_secs(args.interval);
-    let mut poll = newest_poll(read_tail(path)?);
+    let mut snapshot = Snapshot::read(path)?;
     let mut next_read = Instant::now() + interval;
     let mut scroll = Scroll::default();
     let mut screen = Screen::enter()?;
     loop {
         if Instant::now() >= next_read {
-            poll = newest_poll(read_tail(path)?);
+            snapshot = Snapshot::read(path)?;
             next_read = Instant::now() + interval;
         }
         let mut visible = 0;
         screen.terminal.draw(|frame| {
-            visible = draw(frame, style, path, &poll, cores, &mut scroll);
+            visible = draw(frame, style, path, &snapshot, cores, &mut scroll);
         })?;
         let wait = WAKE.min(next_read.saturating_duration_since(Instant::now()));
         if !event::poll(wait)? {
@@ -91,7 +93,7 @@ fn interactive(args: &TopArgs, style: &Style, cores: usize) -> anyhow::Result<()
         if let Event::Key(press) = event::read()? {
             match input::key(press) {
                 Some(Key::Quit) => return Ok(()),
-                Some(key) => scroll.apply(key, poll.len(), visible),
+                Some(key) => scroll.apply(key, snapshot.poll.len(), visible),
                 None => {}
             }
         }
@@ -103,15 +105,16 @@ fn draw(
     frame: &mut Frame,
     style: &Style,
     path: &Path,
-    poll: &[Row],
+    snapshot: &Snapshot,
     cores: usize,
     scroll: &mut Scroll,
 ) -> usize {
     let visible = view::visible_rows(frame.area().height as usize);
-    scroll.fit(poll.len(), visible);
+    scroll.fit(snapshot.poll.len(), visible);
     let lines = view::window_lines(
         path,
-        poll,
+        &snapshot.poll,
+        &snapshot.history,
         now_unix_ms() as u64,
         cores,
         scroll.offset(),
@@ -153,6 +156,26 @@ fn save_terminal() {
         let mut settings: libc::termios = std::mem::zeroed();
         if libc::tcgetattr(libc::STDIN_FILENO, &mut settings) == 0 {
             signals::saved_terminal(settings);
+        }
+    }
+}
+
+// Snapshot is one read of the dataset: the newest poll for the table, and the minute before it for the sparklines.
+struct Snapshot {
+    poll: Vec<Row>,
+    history: History,
+}
+
+impl Snapshot {
+    fn read(path: &Path) -> anyhow::Result<Self> {
+        Ok(Self::from_rows(read_tail(path)?))
+    }
+
+    fn from_rows(rows: Vec<Row>) -> Self {
+        let history = History::from_rows(&rows);
+        Self {
+            poll: newest_poll(rows),
+            history,
         }
     }
 }
@@ -222,10 +245,11 @@ mod tests {
     #[test]
     fn draw_fits_the_rows_between_header_and_footer() {
         let rows: Vec<Row> = (0..10).map(|tgid| row(3_000, tgid, 0.1)).collect();
+        let snapshot = Snapshot::from_rows(rows);
         let mut terminal =
-            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 8)).unwrap();
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 8)).unwrap();
         let mut scroll = Scroll::default();
-        scroll.apply(Key::End, rows.len(), 3);
+        scroll.apply(Key::End, snapshot.poll.len(), 3);
         let mut visible = 0;
         terminal
             .draw(|frame| {
@@ -233,7 +257,7 @@ mod tests {
                     frame,
                     &Style::new(false),
                     Path::new("d"),
-                    &rows,
+                    &snapshot,
                     4,
                     &mut scroll,
                 )
@@ -246,7 +270,8 @@ mod tests {
                 .collect::<String>()
         };
         assert_eq!(visible, 3);
-        assert!(line(3).contains("TGID"));
+        assert!(line(3).contains("CPU 60S"));
+        assert!(line(4).contains('█'));
         assert!(line(7).trim_end().ends_with("8-10 of 10"));
     }
 }
