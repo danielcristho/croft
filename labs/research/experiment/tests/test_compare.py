@@ -88,6 +88,10 @@ class CompareTest(unittest.TestCase):
     def test_burst_window_follows_the_profile(self) -> None:
         self.assertEqual(compare.burst_window(record("r", None)), (BURST_MS, END_MS))
 
+    def test_ramp_window_is_the_whole_ramp(self) -> None:
+        ramp = {**record("r", None), "profile": {"name": "ramp", "duration_s": 600.0}}
+        self.assertEqual(compare.burst_window(ramp), (STARTED_MS, STARTED_MS + 600_000))
+
     def test_scaler_log_keeps_scale_ups_with_their_kubectl_time(self) -> None:
         write_run(self.root / "run", with_log=True)
         decisions = compare.parse_scaler_log((self.root / "run" / "scaler.log").read_text())
@@ -186,6 +190,9 @@ class CompareTest(unittest.TestCase):
         steps = {"run_id": "lead-steps", "users": 12}
         runs.write_text("\n".join(json.dumps(r) for r in [record("duo", None), steps, record("duo", "croft")]))
         self.assertEqual([r["scaler"] for r in compare.burst_records(runs, [])], ["croft"])
+        runs.write_text(json.dumps({**record("slope", None), "profile": {"name": "ramp", "duration_s": 600.0}}))
+        self.assertEqual([r["run_id"] for r in compare.burst_records(runs, [])], ["slope"])
+        runs.write_text("\n".join(json.dumps(r) for r in [record("duo", None), steps, record("duo", "croft")]))
         with self.assertRaises(SystemExit):
             compare.burst_records(runs, ["other"])
         with self.assertRaises(SystemExit):

@@ -1,4 +1,4 @@
-"""Burst runs scored per arm, the HPA alone or with croft scale, by reaction, latency, failures and cost."""
+"""Burst and ramp runs scored per arm, the HPA alone or with croft scale, by reaction, latency, failures and cost."""
 
 import csv
 import json
@@ -25,11 +25,14 @@ CROFT_SCALE = re.compile(r"scale (up|down) from=\d+ to=(\d+)")
 HPA_NEW_SIZE = re.compile(r"New size: (\d+); reason: .*above target")
 NEW_SIZE = re.compile(r"New size: (\d+);")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+SCORED = ("burst", "ramp")
 
 
-# burst_window is the burst's start and end in epoch ms, from the run's start and its profile.
+# burst_window is the scored window in epoch ms from the run's start and its profile: the burst, or the whole ramp.
 def burst_window(record: dict) -> tuple[int, int]:
     profile = record["profile"]
+    if profile.get("name") == "ramp":
+        return record["started_ms"], record["started_ms"] + int(profile["duration_s"] * 1000)
     start_ms = record["started_ms"] + int(profile["burst_start_s"] * 1000)
     return start_ms, start_ms + int(profile["burst_duration_s"] * 1000)
 
@@ -199,18 +202,18 @@ def summarize(runs: list[dict]) -> list[dict]:
     return summary
 
 
-# burst_records keeps the last record of each burst run, since a rerun under the same id overwrote its directory.
+# burst_records keeps the last record of each burst or ramp run, since a rerun under the same id overwrote its directory.
 def burst_records(path: Path, prefixes: list[str]) -> list[dict]:
     if not path.is_file():
         raise SystemExit(f"{path} does not exist; run a burst series first")
     latest = {}
     for line in path.read_text().splitlines():
         record = json.loads(line)
-        if record.get("load") == "open-loop" and record["profile"]["name"] == "burst":
+        if record.get("load") == "open-loop" and record["profile"]["name"] in SCORED:
             if not prefixes or any(record["run_id"].startswith(prefix) for prefix in prefixes):
                 latest[record["run_id"]] = record
     if not latest:
-        raise SystemExit(f"{path} holds no burst runs{' for ' + ', '.join(prefixes) if prefixes else ''}")
+        raise SystemExit(f"{path} holds no burst or ramp runs{' for ' + ', '.join(prefixes) if prefixes else ''}")
     return list(latest.values())
 
 
