@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0](https://github.com/danielcristho/croft/compare/v0.6.0...v0.7.0) (2026-12-12)
+
+
+### Features
+
+* **labs:** score ramp runs in compare ([#124](https://github.com/danielcristho/croft/issues/124)) ([625d7d0](https://github.com/danielcristho/croft/commit/625d7d076c0e13be174b234e13ef67d439753e7a))
+* **labs:** series recipe takes a profile and a scale and resumes ([#127](https://github.com/danielcristho/croft/issues/127)) ([0c90638](https://github.com/danielcristho/croft/commit/0c90638b8ea60b6b3132673205bc029301b32708))
+* **labs:** stop a run when the app's request path does not answer 200 ([#126](https://github.com/danielcristho/croft/issues/126)) ([7823574](https://github.com/danielcristho/croft/commit/782357463da6353049498a2e21bbe8e3f4411ad1))
+
 ## [0.6.0](https://github.com/danielcristho/croft/compare/v0.5.0...v0.6.0) (2026-12-10)
 
 
