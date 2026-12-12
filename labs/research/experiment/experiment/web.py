@@ -40,6 +40,7 @@ def deploy(app: App, replicas: int | None, node: str | None = None, probes: str 
     for target in targets:
         prepare(target, target.static_replicas(replicas), node, probes, hpa, cpu_request if target is app else None)
     wait_for_ingress(app)
+    check_request_path(app)
 
 # prepare pins one scaled Deployment, restarts it at its replicas and, for an HPA run, gives it a new HPA.
 def prepare(app: App, replicas: int | None, node: str | None, probes: str = "default", hpa: bool = True,
@@ -115,6 +116,20 @@ def wait_for_ingress(app: App) -> None:
         except (urllib.error.URLError, TimeoutError):
             passed = 0
         time.sleep(1)
+
+
+# check_request_path stops a run whose request path fails, since the health page answers even when a backend is gone.
+def check_request_path(app: App) -> None:
+    url = f"{app.host}{app.path}"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            status, body = response.status, ""
+    except urllib.error.HTTPError as error:
+        status, body = error.code, error.read(200).decode(errors="replace")
+    except (urllib.error.URLError, TimeoutError) as error:
+        status, body = None, str(error)
+    if status != 200:
+        raise SystemExit(f"{url} answered {status} {body.strip()}; restart the app with just samples restart {app.name}")
 
 
 # locust runs with --exit-code-on-error 0, since failed requests are data, not a reason to stop the run.
