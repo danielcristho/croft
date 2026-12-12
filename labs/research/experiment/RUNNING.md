@@ -576,6 +576,15 @@ and scores them at the end.
 
 A series takes about 1 h 40 min per application.
 
+The arms, repetitions, static replicas, profile and scale follow the app and prefix, in that order. An empty scale takes the app's `scale` in `apps.json`:
+
+```sh
+just samples series hotel-reservation s2 "none croft" 10 10 burst 1.5    # burst 15 → 225 RPS
+just samples series hotel-reservation s3 "none croft" 10 10 ramp 0.75    # ramp 7.5 → 150 RPS over 600 s
+```
+
+A run already in `runs.jsonl` is skipped, so the same command resumes a series that stopped. A run id holds the profile (`s3-croft-2-ramp`), so a new profile under an old prefix starts its own runs.
+
 It outlives an SSH session only under `tmux` or `nohup`:
 
 ```sh

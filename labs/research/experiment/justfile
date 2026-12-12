@@ -60,12 +60,14 @@ remove app:
 burst app arm="none" prefix="try":
     uv run run.py web --app {{ app }} --node {{ node }} --prefix {{ prefix }}-{{ arm }} --profile burst --probes relaxed --scaler {{ arm }}
 
-# Three repetitions of both arms, alternated, then the scores.
-series app prefix arms="static none croft croft-step" reps="5" replicas="10":
+# Repetitions of the arms, alternated, then the scores. A run already in runs.jsonl is skipped, so the same command resumes.
+# An empty scale takes the app's scale in apps.json: just samples series hotel-reservation s3 "none croft" 10 10 ramp 0.75
+series app prefix arms="static none croft croft-step" reps="5" replicas="10" profile="burst" scale="":
     for i in $(seq 1 {{ reps }}); do \
       for arm in {{ arms }}; do \
+        if grep -q "\"run_id\": \"{{ prefix }}-$arm-$i-{{ profile }}\"" data/web/runs.jsonl 2>/dev/null; then echo "skip {{ prefix }}-$arm-$i-{{ profile }}"; continue; fi; \
         if [ "$arm" = static ]; then mode="--replicas {{ replicas }}"; else mode="--scaler $arm"; fi; \
-        uv run run.py web --app {{ app }} --node {{ node }} --prefix {{ prefix }}-$arm-$i --profile burst --probes relaxed $mode || exit 1; \
+        uv run run.py web --app {{ app }} --node {{ node }} --prefix {{ prefix }}-$arm-$i --profile {{ profile }} {{ if scale == "" { "" } else { "--scale " + scale } }} --probes relaxed $mode || exit 1; \
       done; \
     done
     uv run run.py compare --prefix {{ prefix }}-
