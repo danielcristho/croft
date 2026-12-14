@@ -19,21 +19,21 @@ The ramp rule (the episode in progress when the SLO breaks) was chosen after see
 
 ## HPA against croft on hotel-reservation
 
-The frontend of hotel-reservation, pinned to one node, CPU request and limit 200m, relaxed probes. The HPA and croft use the same sizing rule at a 70% target; they differ in where the request rate comes from. HPA and croft ran ten times each, interleaved; the other arms five times each, in a second batch right after.
+The frontend of hotel-reservation, pinned to one node, CPU request and limit 200m, relaxed probes. The HPA and croft use the same sizing rule at a 70% target; they differ in where the request rate comes from. HPA and croft ran ten times each, interleaved; the other arms five times each, in a second batch right after. Values are the mean over runs with a 95% bootstrap confidence interval in brackets; a single value had no spread.
 
 ![Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second.](../../../../../assets/burst-response.png)
 
 ### Burst from 10 to 150 req/s for 120 s
 
-| Mean ± sd | static, 7 pods | HPA | burstable HPA | croft | croft-step |
+| Mean [95% CI] | static, 7 pods | HPA | burstable HPA | croft | croft-step |
 |---|---|---|---|---|---|
 | runs | 5 | 10 | 5 | 10 | 5 |
-| first scale-up after the burst | – | 29.7 ± 10.5 s | 22.2 ± 2.2 s | 12.4 ± 1.9 s | 12.1 ± 1.1 s |
-| first new pod Ready | – | 31.4 ± 10.5 s | 23.8 ± 2.0 s | 13.7 ± 2.1 s | 13.2 ± 1.0 s |
-| peak replicas | 7 | 4.3 | 10, its maximum | 7 | 7 |
-| seconds of the burst with p95 > 500 ms | 0 | 74.0 ± 14.9 | 46.0 ± 6.7 | 29.4 ± 3.7 | 29.0 ± 2.5 |
-| failed fraction | 0.00 | 0.19 ± 0.06 | 0.12 ± 0.01 | 0.07 ± 0.02 | 0.09 ± 0.00 |
-| replica-seconds | 6335 | 2291 | 4355 | 3200 | 3281 |
+| first scale-up after the burst (s) | – | 29.7 [23.7, 35.9] | 22.2 [21.0, 24.2] | 12.4 [11.3, 13.5] | 12.1 [11.2, 12.9] |
+| first new pod Ready (s) | – | 31.4 [25.6, 37.8] | 23.8 [22.5, 25.5] | 13.7 [12.5, 14.9] | 13.2 [12.4, 13.9] |
+| peak replicas | 7 | 4.3 [3.9, 4.7] | 10, its maximum | 7 | 7 |
+| seconds of the burst with p95 > 500 ms | 0 | 74.0 [65.0, 82.6] | 46.0 [41.2, 51.4] | 29.4 [27.2, 31.5] | 29.0 [27.2, 31.0] |
+| failed fraction | 0.00 | 0.19 [0.15, 0.22] | 0.12 [0.11, 0.13] | 0.07 [0.06, 0.09] | 0.09 [0.08, 0.09] |
+| replica-seconds | 6335 | 2291 [2150, 2417] | 4355 [4301, 4421] | 3200 [3179, 3224] | 3281 [3275, 3293] |
 
 - `croft-step` is croft with the HPA's scale-up cap. It reacted as fast as croft, so the cap does not hold croft back.
 - `burstable HPA` lowers the CPU request to 100m under the 200m limit, so a throttled pod reports up to 200% and one decision grows the Deployment about 2.86×. It reacted earlier than the default HPA but later than croft in every run (20.9–26.1 s against 10.0–15.7 s), and it overshot to 10 pods where 7 serve the burst.
@@ -42,15 +42,15 @@ The frontend of hotel-reservation, pinned to one node, CPU request and limit 200
 
 ### Other load shapes
 
-| Mean ± sd, ten runs per arm | HPA | croft |
+| Mean [95% CI], ten runs per arm | HPA | croft |
 |---|---|---|
-| burst × 1.5 (15 → 225 req/s): first scale-up | 28.5 ± 8.0 s | 10.9 ± 1.1 s |
-| burst × 1.5: seconds with p95 > 500 ms | 100.4 ± 15.9 | 32.0 ± 5.7 |
-| burst × 1.5: failed fraction | 0.27 ± 0.07 | 0.12 ± 0.02 |
-| burst × 1.5: replica-seconds | 2738 | 4379 |
-| ramp 7.5 → 150 req/s over 600 s: first scale-up | 123.0 ± 6.3 s | 69.3 ± 1.8 s |
-| ramp: seconds with p95 > 500 ms | 0.2 ± 0.6 | 0 |
-| ramp: replica-seconds | 1630 | 2181 |
+| burst × 1.5 (15 → 225 req/s): first scale-up (s) | 28.5 [23.8, 33.1] | 10.9 [10.3, 11.5] |
+| burst × 1.5: seconds with p95 > 500 ms | 100.4 [90.6, 109.1] | 32.0 [28.7, 35.4] |
+| burst × 1.5: failed fraction | 0.27 [0.23, 0.32] | 0.12 [0.11, 0.13] |
+| burst × 1.5: replica-seconds | 2738 [2468, 3011] | 4379 [4331, 4418] |
+| ramp 7.5 → 150 req/s over 600 s: first scale-up (s) | 123.0 [118.6, 126.1] | 69.3 [68.2, 70.3] |
+| ramp: seconds with p95 > 500 ms | 0.2 [0.0, 0.6] | 0 |
+| ramp: replica-seconds | 1630 [1617, 1644] | 2181 [2166, 2196] |
 
 croft scaled first in every paired run of both. On the ramp neither autoscaler broke the SLO, so croft's earlier start only cost replicas.
 

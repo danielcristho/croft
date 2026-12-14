@@ -45,18 +45,18 @@ Measured on a three-node k3s cluster on the frontend of
 [DeathStarBench Hotel Reservation](https://github.com/delimitrou/DeathStarBench),
 against the HPA at a 70% CPU target with the same sizing rule
 ([full results](https://croft-docs.pages.dev/research/results/)). Ten runs per arm,
-mean ± standard deviation.
+mean and 95% confidence interval over runs.
 
 | Open-loop load | | HPA | croft |
 |---|---|---|---|
-| Burst from 10 to 150 req/s for 120 s | first scale-up | 29.7 ± 10.5 s | 12.4 ± 1.9 s |
-| | seconds with p95 over 500 ms | 74.0 ± 14.9 | 29.4 ± 3.7 |
-| | failed requests | 19% | 7% |
-| | replica-seconds | 2291 | 3200 |
-| The same burst × 1.5 | first scale-up | 28.5 ± 8.0 s | 10.9 ± 1.1 s |
-| | seconds with p95 over 500 ms | 100.4 ± 15.9 | 32.0 ± 5.7 |
-| Linear ramp to 150 req/s over 600 s | first scale-up | 123.0 ± 6.3 s | 69.3 ± 1.8 s |
-| | seconds with p95 over 500 ms | 0.2 ± 0.6 | 0 |
+| Burst from 10 to 150 req/s for 120 s | first scale-up | 29.7 s [23.7, 35.9] | 12.4 s [11.3, 13.5] |
+| | seconds with p95 over 500 ms | 74.0 [65.0, 82.6] | 29.4 [27.2, 31.5] |
+| | failed requests | 19% [15, 22] | 7% [6, 9] |
+| | replica-seconds | 2291 [2150, 2417] | 3200 [3179, 3224] |
+| The same burst × 1.5 | first scale-up | 28.5 s [23.8, 33.1] | 10.9 s [10.3, 11.5] |
+| | seconds with p95 over 500 ms | 100.4 [90.6, 109.1] | 32.0 [28.7, 35.4] |
+| Linear ramp to 150 req/s over 600 s | first scale-up | 123.0 s [118.6, 126.1] | 69.3 s [68.2, 70.3] |
+| | seconds with p95 over 500 ms | 0.2 [0.0, 0.6] | 0 |
 
 <p align="center">
   <img src="assets/burst-response.png" width="760" alt="Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second. croft's pods become ready from about 14 seconds and reach seven by 45 seconds, and its latency falls under 500 ms after about 35 seconds. The HPA reaches five pods after about 128 seconds, and its latency stays above 500 ms for most of the burst.">
