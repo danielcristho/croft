@@ -76,13 +76,12 @@ replicas.
 
 ## How it compares
 
-| | HPA | KEDA | croft |
-|---|---|---|---|
-| Signal | CPU or memory use from metrics-server; other metrics through an adapter | an external metric: a queue, Prometheus, a cloud service | syscall rate per container, from eBPF |
-| Read every | 15 s | 30 s by default | 2 s |
-| Needs from the app | a CPU request | an exporter or a queue to read | a calibration: syscalls and CPU per request |
-| Scale to zero | no | yes | no |
-| Runs | in the control plane | as an operator, on top of the HPA | as a DaemonSet with root, plus one `croft scale` per Deployment |
+| | HPA | croft |
+|---|---|---|
+| Signal | CPU or memory use from metrics-server; other metrics through an adapter | syscall rate per container, from eBPF |
+| Read every | 15 s | 2 s |
+| Needs from the app | a CPU request | a calibration: syscalls and CPU per request |
+| Runs | in the control plane | as a DaemonSet with root, plus one `croft scale` per Deployment |
 
 ## Features
 
