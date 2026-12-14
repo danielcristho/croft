@@ -41,28 +41,47 @@ from the collector's signals.
 
 ## What the lab shows so far
 
-Measured on a three-node k3s cluster against the HPA at a 70% CPU target
-([full results](https://croft-docs.pages.dev/research/results/)):
+Measured on a three-node k3s cluster on the frontend of
+[DeathStarBench Hotel Reservation](https://github.com/delimitrou/DeathStarBench),
+against the HPA at a 70% CPU target with the same sizing rule
+([full results](https://croft-docs.pages.dev/research/results/)). Ten runs per arm,
+mean and 95% confidence interval over runs.
 
-| Load | croft's request rate reacts in | The HPA reacts in |
-|---|---|---|
-| Step from 2 to 4 users | about 1 s | 19–34 s |
-| Open-loop burst, 5 → 75 RPS, default probes | 0–2 s | never: the overloaded pod failed its probes and the metrics API returned nothing |
+| Open-loop load | | HPA | croft |
+|---|---|---|---|
+| Burst from 10 to 150 req/s for 120 s | first scale-up | 29.7 s [23.7, 35.9] | 12.4 s [11.3, 13.5] |
+| | seconds with p95 over 500 ms | 74.0 [65.0, 82.6] | 29.4 [27.2, 31.5] |
+| | failed requests | 19% [15, 22] | 7% [6, 9] |
+| | replica-seconds | 2291 [2150, 2417] | 3200 [3179, 3224] |
+| The same burst × 1.5 | first scale-up | 28.5 s [23.8, 33.1] | 10.9 s [10.3, 11.5] |
+| | seconds with p95 over 500 ms | 100.4 [90.6, 109.1] | 32.0 [28.7, 35.4] |
+| Linear ramp to 150 req/s over 600 s | first scale-up | 123.0 s [118.6, 126.1] | 69.3 s [68.2, 70.3] |
+| | seconds with p95 over 500 ms | 0.2 [0.0, 0.6] | 0 |
+
+<p align="center">
+  <img src="assets/burst-response.png" width="760" alt="Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second. croft's pods become ready from about 14 seconds and reach seven by 45 seconds, and its latency falls under 500 ms after about 35 seconds. The HPA reaches five pods after about 128 seconds, and its latency stays above 500 ms for most of the burst.">
+</p>
+
+croft scaled first in every paired run. Limited to the HPA's scale-up step, it
+reacted after 12.1 s; the HPA with a burstable CPU request, which takes larger
+steps, reacted after 22.2 s. Most of the HPA's delay is in its signal path, not
+its step size. On the ramp both met the SLO, and croft's earlier start only cost
+replicas.
 
 > [!IMPORTANT]
-> Croft is experimental and runs in a lab cluster, not in production. It reacts
-> earlier than the HPA; whether that keeps latency within the SLO is still being
-> measured. See [Limitations](#limitations).
+> Croft is experimental and runs in a lab cluster, not in production. These
+> results cover one application and one node. croft reacts earlier than the HPA;
+> it does not predict a burst, and both signals are capped by the pod's CPU limit.
+> See [Limitations](#limitations).
 
 ## How it compares
 
-| | HPA | KEDA | croft |
-|---|---|---|---|
-| Signal | CPU or memory use from metrics-server; other metrics through an adapter | an external metric: a queue, Prometheus, a cloud service | syscall rate per container, from eBPF |
-| Read every | 15 s | 30 s by default | 2 s |
-| Needs from the app | a CPU request | an exporter or a queue to read | a calibration: syscalls and CPU per request |
-| Scale to zero | no | yes | no |
-| Runs | in the control plane | as an operator, on top of the HPA | as a DaemonSet with root, plus one `croft scale` per Deployment |
+| | HPA | croft |
+|---|---|---|
+| Signal | CPU or memory use from metrics-server; other metrics through an adapter | syscall rate per container, from eBPF |
+| Read every | 15 s | 2 s |
+| Needs from the app | a CPU request | a calibration: syscalls and CPU per request |
+| Runs | in the control plane | as a DaemonSet with root, plus one `croft scale` per Deployment |
 
 ## Features
 
@@ -190,8 +209,8 @@ the two numbers.
 
 - **Calibration per application.** `croft scale` needs the syscalls and the CPU
   one request costs, measured for each application.
-- **It counts answered requests.** `sendto` rises with requests a pod answers, so
-  a saturated pod shows its capacity, not the offered load. The queue of
+- **It counts answered requests.** The calibrated syscall rises with requests a
+  pod answers, so a saturated pod shows its capacity, not the offered load. The queue of
   connections waiting to be accepted would show it (issue #11).
 - **Root on every node.** The collector loads eBPF programs, so it runs as root or
   in a privileged container. [Limited reads](#limited-reads) lists what it reads.

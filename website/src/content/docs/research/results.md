@@ -19,34 +19,58 @@ The ramp rule (the episode in progress when the SLO breaks) was chosen after see
 
 ## HPA against croft on hotel-reservation
 
-An open-loop burst from 10 to 150 RPS for 120 s, five repetitions of each arm, interleaved. `croft-step` is croft with the HPA's scale-up cap.
+The frontend of hotel-reservation, pinned to one node, CPU request and limit 200m, relaxed probes. The HPA and croft use the same sizing rule at a 70% target; they differ in where the request rate comes from. HPA and croft ran ten times each, interleaved; the other arms five times each, in a second batch right after. Values are the mean over runs with a 95% bootstrap confidence interval in brackets; a single value had no spread.
 
-| Mean ± sd, n=5 | static, 7 pods | HPA | croft | croft-step |
-|---|---|---|---|---|
-| first scale-up after the burst | – | 39.0 ± 6.4 s | 11.7 ± 0.9 s | 13.2 ± 2.8 s |
-| first new pod Ready | – | 41.0 ± 5.9 s | 14.0 ± 2.1 s | 16.1 ± 4.7 s |
-| peak replicas | 7 | 3.6 | 7 | 7 |
-| seconds of the burst with p95 > 500 ms | 0 | 94.6 ± 8.6 | 30.4 ± 1.5 | 31.6 ± 3.2 |
-| failed fraction | 0.00 | 0.25 ± 0.06 | 0.09 ± 0.01 | 0.09 ± 0.03 |
-| replica-seconds | 6335 | 1991 | 3281 | 3275 |
+![Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second.](../../../../../assets/burst-response.png)
 
-croft reacted earlier in every run. With the HPA's own scale-up cap it did the same, so what holds the HPA back is its signal, not its step size. The frontend's CPU request equals its limit, so a throttled pod reports at most 100%, and at a 70% target each HPA decision adds about 1.43× at most. croft paid for its speed with 1.65× the HPA's replica-seconds.
+### Burst from 10 to 150 req/s for 120 s
 
-### A burstable HPA
+| Mean [95% CI] | static, 7 pods | HPA | burstable HPA | croft | croft-step |
+|---|---|---|---|---|---|
+| runs | 5 | 10 | 5 | 10 | 5 |
+| first scale-up after the burst (s) | – | 29.7 [23.7, 35.9] | 22.2 [21.0, 24.2] | 12.4 [11.3, 13.5] | 12.1 [11.2, 12.9] |
+| first new pod Ready (s) | – | 31.4 [25.6, 37.8] | 23.8 [22.5, 25.5] | 13.7 [12.5, 14.9] | 13.2 [12.4, 13.9] |
+| peak replicas | 7 | 4.3 [3.9, 4.7] | 10, its maximum | 7 | 7 |
+| seconds of the burst with p95 > 500 ms | 0 | 74.0 [65.0, 82.6] | 46.0 [41.2, 51.4] | 29.4 [27.2, 31.5] | 29.0 [27.2, 31.0] |
+| failed fraction | 0.00 | 0.19 [0.15, 0.22] | 0.12 [0.11, 0.13] | 0.07 [0.06, 0.09] | 0.09 [0.08, 0.09] |
+| replica-seconds | 6335 | 2291 [2150, 2417] | 4355 [4301, 4421] | 3200 [3179, 3224] | 3281 [3275, 3293] |
 
-The same HPA with the frontend's CPU request lowered to 100m under its 200m limit, so a throttled pod reports up to 200% and one decision can grow the Deployment about 2.86×. Five repetitions, run four days after the table above.
+- `croft-step` is croft with the HPA's scale-up cap. It reacted as fast as croft, so the cap does not hold croft back.
+- `burstable HPA` lowers the CPU request to 100m under the 200m limit, so a throttled pod reports up to 200% and one decision grows the Deployment about 2.86×. It reacted earlier than the default HPA but later than croft in every run (20.9–26.1 s against 10.0–15.7 s), and it overshot to 10 pods where 7 serve the burst.
+- Over the 30 autoscaled runs, the first scale-up has a Spearman correlation of 0.90 with the seconds over the SLO and 0.91 with the failed fraction. The peak replica count goes with replica-seconds (0.93), not with the SLO (−0.54).
+- croft paid for its speed with 1.40× the HPA's replica-seconds and 0.51× those of the static deployment.
 
-| Mean ± sd, n=5 | HPA | burstable HPA | croft |
-|---|---|---|---|
-| first scale-up after the burst | 39.0 ± 6.4 s | 27.5 ± 4.8 s | 11.7 ± 0.9 s |
-| seconds of the burst with p95 > 500 ms | 94.6 ± 8.6 | 44.0 ± 6.6 | 30.4 ± 1.5 |
-| failed fraction | 0.25 ± 0.06 | 0.16 ± 0.05 | 0.09 ± 0.01 |
-| peak replicas | 3.6 | 10, its maximum | 7 |
-| replica-seconds | 1991 | 4253 | 3281 |
+### Other load shapes
 
-It reacted earlier than the default HPA and halved its time over the SLO, but it still scaled later than croft in every run, and it overshot to its maximum of 10 pods where 7 serve the burst.
+| Mean [95% CI], ten runs per arm | HPA | croft |
+|---|---|---|
+| burst × 1.5 (15 → 225 req/s): first scale-up (s) | 28.5 [23.8, 33.1] | 10.9 [10.3, 11.5] |
+| burst × 1.5: seconds with p95 > 500 ms | 100.4 [90.6, 109.1] | 32.0 [28.7, 35.4] |
+| burst × 1.5: failed fraction | 0.27 [0.23, 0.32] | 0.12 [0.11, 0.13] |
+| burst × 1.5: replica-seconds | 2738 [2468, 3011] | 4379 [4331, 4418] |
+| ramp 7.5 → 150 req/s over 600 s: first scale-up (s) | 123.0 [118.6, 126.1] | 69.3 [68.2, 70.3] |
+| ramp: seconds with p95 > 500 ms | 0.2 [0.0, 0.6] | 0 |
+| ramp: replica-seconds | 1630 [1617, 1644] | 2181 [2166, 2196] |
 
-These runs cover one application, one burst shape and one node. One HPA tuning has been run; a lower target and the HPA's sync period have not. The collector costs about 0.11–0.15 cores per node and does not measurably raise the frontend's CPU per request (issue #71).
+croft scaled first in every paired run of both. On the ramp neither autoscaler broke the SLO, so croft's earlier start only cost replicas.
+
+### Which signal follows the load
+
+On the frontend, over the 20 HPA and croft runs (the collector runs in both):
+
+| Signal | r with answered load | rises after the burst |
+|---|---|---|
+| `write` calls | 0.89 | within one 5 s sample |
+| `read`, `epoll_pwait`, `futex` calls | 0.85–0.87 | within one sample |
+| CPU cores | 0.90 | within one sample |
+| run-queue wait | 0.79 | within one sample |
+| in-flight requests, accept queue | 0.20, 0.06 | stay near zero until the pod is overloaded |
+
+On one saturated replica the `write` rate gives 31.0 req/s and CPU use gives 32.0 req/s, both at the pod's capacity of about 32 req/s. The syscall rate does not see more of the burst than CPU use. It reaches `croft scale` every 2 s from the kernel, where CPU reaches the HPA through the metrics API, and that is where croft gains its time.
+
+Across 45 services of hotel-reservation, Online Boutique and the OpenTelemetry Demo, 15 have a syscall rate that follows the answered load (r ≥ 0.8, at least a twofold rise): gateways, business services on the request path, and caches. memcached makes one `sendmsg` per request. Databases behind the caches and support services such as consul do not follow the load. In the 15 that do, background activity is 0.33 of the syscall rate at low load and 0.64 of CPU use. Online Boutique and the OpenTelemetry Demo have one run each here; in the OpenTelemetry Demo run the frontend stopped answering about 60 s into the burst.
+
+These runs cover one application for the autoscaling comparison and one node. A lower HPA target and a shorter sync period have not been run. The collector costs about 0.11–0.15 cores per node and does not measurably raise the frontend's CPU per request (issue #71).
 
 ## Calibration
 
@@ -54,9 +78,9 @@ The lab webapp costs 45–58 ms of CPU per request. Node calibration gives 38–
 
 ## Open questions
 
-- `sendto` counts answered requests, so a saturated pod shows its capacity, not the offered load. The missing signal is the queue of connections waiting to be accepted (issue #11).
+- The calibrated syscall counts answered requests, so a saturated pod shows its capacity, not the offered load. The missing signal is the queue of connections waiting to be accepted (issue #11).
 - `runqueue_s` fires with `sendto` and PSI on bursts (0.1–2.3 s) and tracks throttling per pod, but climbs with the pod count, so it does not size a burst.
-- The comparison above covers hotel-reservation. Online Boutique and the OpenTelemetry Demo still need recalibrating before their series (issue #24).
+- The comparison above covers hotel-reservation. The Online Boutique series is running; the OpenTelemetry Demo still needs a burst its frontend survives (issue #24).
 
 ## Notebooks
 
