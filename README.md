@@ -41,18 +41,38 @@ from the collector's signals.
 
 ## What the lab shows so far
 
-Measured on a three-node k3s cluster against the HPA at a 70% CPU target
-([full results](https://croft-docs.pages.dev/research/results/)):
+Measured on a three-node k3s cluster on the frontend of
+[DeathStarBench Hotel Reservation](https://github.com/delimitrou/DeathStarBench),
+against the HPA at a 70% CPU target with the same sizing rule
+([full results](https://croft-docs.pages.dev/research/results/)). Ten runs per arm,
+mean ± standard deviation.
 
-| Load | croft's request rate reacts in | The HPA reacts in |
-|---|---|---|
-| Step from 2 to 4 users | about 1 s | 19–34 s |
-| Open-loop burst, 5 → 75 RPS, default probes | 0–2 s | never: the overloaded pod failed its probes and the metrics API returned nothing |
+| Open-loop load | | HPA | croft |
+|---|---|---|---|
+| Burst from 10 to 150 req/s for 120 s | first scale-up | 29.7 ± 10.5 s | 12.4 ± 1.9 s |
+| | seconds with p95 over 500 ms | 74.0 ± 14.9 | 29.4 ± 3.7 |
+| | failed requests | 19% | 7% |
+| | replica-seconds | 2291 | 3200 |
+| The same burst × 1.5 | first scale-up | 28.5 ± 8.0 s | 10.9 ± 1.1 s |
+| | seconds with p95 over 500 ms | 100.4 ± 15.9 | 32.0 ± 5.7 |
+| Linear ramp to 150 req/s over 600 s | first scale-up | 123.0 ± 6.3 s | 69.3 ± 1.8 s |
+| | seconds with p95 over 500 ms | 0.2 ± 0.6 | 0 |
+
+<p align="center">
+  <img src="assets/burst-response.svg" width="760" alt="Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second. croft's pods become ready from about 14 seconds and reach seven by 45 seconds, and its latency falls under 500 ms after about 35 seconds. The HPA reaches five pods after about 128 seconds, and its latency stays above 500 ms for most of the burst.">
+</p>
+
+croft scaled first in every paired run. Limited to the HPA's scale-up step, it
+reacted after 12.1 s; the HPA with a burstable CPU request, which takes larger
+steps, reacted after 22.2 s. Most of the HPA's delay is in its signal path, not
+its step size. On the ramp both met the SLO, and croft's earlier start only cost
+replicas.
 
 > [!IMPORTANT]
-> Croft is experimental and runs in a lab cluster, not in production. It reacts
-> earlier than the HPA; whether that keeps latency within the SLO is still being
-> measured. See [Limitations](#limitations).
+> Croft is experimental and runs in a lab cluster, not in production. These
+> results cover one application and one node. croft reacts earlier than the HPA;
+> it does not predict a burst, and both signals are capped by the pod's CPU limit.
+> See [Limitations](#limitations).
 
 ## How it compares
 
@@ -190,8 +210,8 @@ the two numbers.
 
 - **Calibration per application.** `croft scale` needs the syscalls and the CPU
   one request costs, measured for each application.
-- **It counts answered requests.** `sendto` rises with requests a pod answers, so
-  a saturated pod shows its capacity, not the offered load. The queue of
+- **It counts answered requests.** The calibrated syscall rises with requests a
+  pod answers, so a saturated pod shows its capacity, not the offered load. The queue of
   connections waiting to be accepted would show it (issue #11).
 - **Root on every node.** The collector loads eBPF programs, so it runs as root or
   in a privileged container. [Limited reads](#limited-reads) lists what it reads.
