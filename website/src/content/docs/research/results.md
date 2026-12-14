@@ -21,7 +21,7 @@ The ramp rule (the episode in progress when the SLO breaks) was chosen after see
 
 The frontend of hotel-reservation, pinned to one node, CPU request and limit 200m, relaxed probes. The HPA and croft use the same sizing rule at a 70% target; they differ in where the request rate comes from. HPA and croft ran ten times each, interleaved; the other arms five times each, in a second batch right after.
 
-![Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second.](../../../../../assets/burst-response.svg)
+![Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second.](../../../../../assets/burst-response.png)
 
 ### Burst from 10 to 150 req/s for 120 s
 

@@ -59,7 +59,7 @@ mean ± standard deviation.
 | | seconds with p95 over 500 ms | 0.2 ± 0.6 | 0 |
 
 <p align="center">
-  <img src="assets/burst-response.svg" width="760" alt="Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second. croft's pods become ready from about 14 seconds and reach seven by 45 seconds, and its latency falls under 500 ms after about 35 seconds. The HPA reaches five pods after about 128 seconds, and its latency stays above 500 ms for most of the burst.">
+  <img src="assets/burst-response.png" width="760" alt="Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second. croft's pods become ready from about 14 seconds and reach seven by 45 seconds, and its latency falls under 500 ms after about 35 seconds. The HPA reaches five pods after about 128 seconds, and its latency stays above 500 ms for most of the burst.">
 </p>
 
 croft scaled first in every paired run. Limited to the HPA's scale-up step, it
