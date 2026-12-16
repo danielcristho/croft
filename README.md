@@ -154,6 +154,13 @@ the decisions in the log, then turn `dryRun` off and remove the Deployment's HPA
 The [deployment guide](deploy/README.md#111-scale-your-own-deployment) shows the
 values.
 
+With one target on a three-node cluster, the chart runs one collector per node and
+one scaler:
+
+<p align="center">
+  <img src="assets/croft-install.gif" width="860" alt="Terminal recording of helm install with a values file, then kubectl listing the croft-collector DaemonSet, the croft-scaler-web Deployment and their four running pods.">
+</p>
+
 ### The CLI
 
 `croft` runs `scale`, `collect`, `top` and the other commands from your own
