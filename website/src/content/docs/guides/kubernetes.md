@@ -92,12 +92,12 @@ The first gives calls per request for every syscall, the second the CPU millisec
 
 Choose the syscall whose calls per request change least across the three rates, and take its mean as `callsPerRequest`. Take the CPU per request at the highest rate as `cpuPerRequestMs`, since a fixed idle cost inflates it at low rates.
 
-`croft scale` turns them into replicas. Hotel Reservation's frontend uses `write`, 11.4 calls and 1.6 ms per request; with 2,280 `write` calls a second, a 200m limit and a 70% target:
+`croft scale` turns them into replicas. Hotel Reservation's frontend uses `write`, 11.8 calls and 6.18 ms per request; with 1,770 `write` calls a second, a 200m limit and a 70% target:
 
 ```text
-requests/s = 2280 / 11.4                  = 200
-replicas   = ceil(200 x 1.6 ms / (200m x 0.7))
-           = ceil(0.32 / 0.14)            = 3
+requests/s = 1770 / 11.8                  = 150
+replicas   = ceil(150 x 6.18 ms / (200m x 0.7))
+           = ceil(0.927 / 0.14)           = 7
 ```
 
 :::caution

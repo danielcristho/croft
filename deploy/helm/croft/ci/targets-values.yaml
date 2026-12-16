@@ -7,8 +7,8 @@ scaler:
       namespace: hotel-res
       deployment: frontend
       syscall: write
-      callsPerRequest: 11.4
-      cpuPerRequestMs: 1.6
+      callsPerRequest: 11.8
+      cpuPerRequestMs: 6.18
     - name: online-boutique
       namespace: boutique
       deployment: frontend

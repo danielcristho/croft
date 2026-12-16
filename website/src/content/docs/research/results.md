@@ -74,6 +74,7 @@ Ten runs per arm, with the same harness and a burst of 120 s.
 croft scaled first in every pair of runs, and used about 2.1× the HPA's replica-seconds on both.
 
 - On Online Boutique it overshot: it peaked at 8.8 replicas on average, against 3.3 for the HPA.
+- croft ran with 11.71 ms of CPU per request in eight of the Online Boutique runs and with 11.28 ms in two. Both ask for 8 replicas at the peak of the burst, and the two runs fall inside the range of the others.
 - On the OpenTelemetry Demo the reaction came earlier but the service did not recover in every run. The time over 500 ms was shorter in 7 of 10 pairs and the failed fraction lower in 9 of 10. Its database runs one fixed replica and came close to its CPU limit, so this series measures the autoscaler and a backend limit together.
 
 ### Which signal follows the load
