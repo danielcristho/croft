@@ -450,10 +450,10 @@ Remove the Deployment's HPA before running without `--dry-run`. Two autoscalers 
 
 - Collectors that serve `/metrics` and watch the Deployment's pods, as the Helm chart and the manifest set up.
 - A CPU request on the Deployment's first container.
-- The Kubernetes API without authentication, through `kubectl proxy`.
+- The Kubernetes API. In a pod, croft uses the API server with the pod's ServiceAccount, which needs `get` and `list` on pods, `get` on deployments and `patch` on `deployments/scale`. Outside a cluster, run `kubectl proxy`.
 - A network path to the collector pods' IP addresses. Pod addresses are usually not reachable from outside the cluster, so run it on a node or in a pod. When no collector answers, the rate reads 0 and nothing is scaled. `RUST_LOG=debug` shows the failed requests.
 
-In a cluster, `deploy/kubernetes/scaler.yaml` runs it beside a `kubectl proxy` sidecar, one per Deployment.
+In a cluster, `deploy/kubernetes/scaler.yaml` runs it with a ServiceAccount of its own, one per Deployment.
 
 ### Examples
 
@@ -578,9 +578,9 @@ Logs the decisions without changing the replicas. A repeated decision is logged 
 
 #### `--api <API>`
 
-Address of the Kubernetes API, as served by `kubectl proxy`. Without it, every poll logs `Connection refused`.
+Address of a Kubernetes API that needs no credentials, such as the one `kubectl proxy` serves. croft sends no token to an address given here. Outside a cluster, every poll logs `Connection refused` until `kubectl proxy` runs.
 
-- **Default:** `http://127.0.0.1:8001`
+- **Default:** in a pod, the API server with the pod's ServiceAccount; elsewhere `http://127.0.0.1:8001`
 
 #### `--collectors-namespace <COLLECTORS_NAMESPACE>`
 

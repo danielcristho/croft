@@ -1,13 +1,15 @@
 //! HTTP client for the collector, used to fetch metrics and send them to the API.
 
 use std::{
-    io::{Read, Write},
+    io::{self, ErrorKind, Read, Write},
     net::{TcpStream, ToSocketAddrs},
+    sync::Arc,
     // time::Duration,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, anyhow, bail};
+use rustls::{ClientConfig, ClientConnection, StreamOwned, pki_types::ServerName};
 
 // TIMEOUT bounds the whole request, from connect to the last byte of the answer.
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -17,15 +19,23 @@ pub struct Response {
     pub body: String,
 }
 
-pub fn get(url: &str) -> anyhow::Result<String> {
-    ok(request("GET", url, None)?, url)
+// Credentials hold what an https:// request needs, the trusted CA in the TLS config and a bearer token.
+pub struct Credentials {
+    pub tls: Arc<ClientConfig>,
+    pub token: String,
 }
 
-pub fn merge_patch(url: &str, body: &str) -> anyhow::Result<String> {
-    ok(
-        request("PATCH", url, Some(("application/merge-patch+json", body)))?,
-        url,
-    )
+pub fn get(url: &str, credentials: Option<&Credentials>) -> anyhow::Result<String> {
+    ok(request("GET", url, None, credentials)?, url)
+}
+
+pub fn merge_patch(
+    url: &str,
+    body: &str,
+    credentials: Option<&Credentials>,
+) -> anyhow::Result<String> {
+    let body = Some(("application/merge-patch+json", body));
+    ok(request("PATCH", url, body, credentials)?, url)
 }
 
 fn ok(response: Response, url: &str) -> anyhow::Result<String> {
@@ -36,19 +46,38 @@ fn ok(response: Response, url: &str) -> anyhow::Result<String> {
 }
 
 // request speaks HTTP/1.0, so the server closes the connection and never answers in chunks.
-fn request(method: &str, url: &str, body: Option<(&str, &str)>) -> anyhow::Result<Response> {
+fn request(
+    method: &str,
+    url: &str,
+    body: Option<(&str, &str)>,
+    credentials: Option<&Credentials>,
+) -> anyhow::Result<Response> {
     let deadline = Instant::now() + TIMEOUT;
-    let (host, path) = split_url(url)?;
+    let target = split_url(url)?;
+    let (host, path) = (target.host, target.path);
     let address = host
         .to_socket_addrs()
         .with_context(|| format!("resolve {host}"))?
         .next()
         .ok_or_else(|| anyhow!("no address for {host}"))?;
-    let mut stream =
+    let stream =
         TcpStream::connect_timeout(&address, TIMEOUT).with_context(|| format!("connect {host}"))?;
-    stream.set_read_timeout(Some(TIMEOUT))?;
-    stream.set_write_timeout(Some(TIMEOUT))?;
+    let stream = Timed { stream, deadline };
     let mut message = format!("{method} {path} HTTP/1.0\r\nHost: {host}\r\n");
+    if target.secure {
+        let credentials =
+            credentials.ok_or_else(|| anyhow!("{url}: https:// needs credentials"))?;
+        message.push_str(&format!("Authorization: Bearer {}\r\n", credentials.token));
+        push_body(&mut message, body);
+        let connection = ClientConnection::new(credentials.tls.clone(), server_name(host)?)?;
+        return exchange(StreamOwned::new(connection, stream), &message, url);
+    }
+    push_body(&mut message, body);
+    exchange(stream, &message, url)
+}
+
+// push_body ends the headers, with the body after them when there is one.
+fn push_body(message: &mut String, body: Option<(&str, &str)>) {
     if let Some((content_type, content)) = body {
         message.push_str(&format!(
             "Content-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{content}",
@@ -57,43 +86,82 @@ fn request(method: &str, url: &str, body: Option<(&str, &str)>) -> anyhow::Resul
     } else {
         message.push_str("\r\n");
     }
-    stream.write_all(message.as_bytes())?;
-    let raw = read_until(&mut stream, deadline).with_context(|| format!("read {url}"))?;
-    // let mut raw = Vec::new();
-    // stream
-    //     .read_to_end(&mut raw)
-    //     .with_context(|| format!("read {url}"))?;
+}
+
+fn exchange(mut stream: impl Read + Write, message: &str, url: &str) -> anyhow::Result<Response> {
+    stream
+        .write_all(message.as_bytes())
+        .and_then(|()| stream.flush())
+        .with_context(|| format!("write {url}"))?;
+    let mut raw = Vec::new();
+    stream
+        .read_to_end(&mut raw)
+        .with_context(|| format!("read {url}"))?;
     parse_response(&String::from_utf8_lossy(&raw))
 }
 
-// read_until reads to the end of the answer; a read timeout alone restarts with every byte, so a server that
-// trickles bytes would hold the poll past TIMEOUT.
-fn read_until(stream: &mut TcpStream, deadline: Instant) -> anyhow::Result<Vec<u8>> {
-    let mut raw = Vec::new();
-    let mut chunk = [0; 8192]; // 8 KiB is enough for a single HTTP header, and we don't care about the body size.
-    loop {
-        let left = deadline.saturating_duration_since(Instant::now());
+// Timed gives every read and write only the time left, since a socket timeout alone restarts with every byte.
+struct Timed {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Timed {
+    fn left(&self) -> io::Result<Option<Duration>> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            bail!("no complete answer within {TIMEOUT:?}");
+            let message = format!("no complete answer within {TIMEOUT:?}");
+            return Err(io::Error::new(ErrorKind::TimedOut, message));
         }
-        stream.set_read_timeout(Some(left))?;
-        match stream.read(&mut chunk) {
-            Ok(0) => return Ok(raw),
-            Ok(n) => raw.extend_from_slice(&chunk[..n]),
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error.into()),
-        }
+        Ok(Some(left))
     }
 }
 
-fn split_url(url: &str) -> anyhow::Result<(&str, &str)> {
-    let rest = url
-        .strip_prefix("http://")
-        .ok_or_else(|| anyhow!("{url}: only http:// is supported"))?;
-    Ok(match rest.find('/') {
-        Some(slash) => (&rest[..slash], &rest[slash..]),
-        None => (rest, "/"),
-    })
+impl Read for Timed {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.stream.set_read_timeout(self.left()?)?;
+        self.stream.read(buffer)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.stream.set_write_timeout(self.left()?)?;
+        self.stream.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Target<'a> {
+    secure: bool,
+    host: &'a str,
+    path: &'a str,
+}
+
+// split_url keeps the port in host, which every caller gives.
+fn split_url(url: &str) -> anyhow::Result<Target<'_>> {
+    let (secure, rest) = if let Some(rest) = url.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        (false, rest)
+    } else {
+        bail!("{url}: only http:// and https:// are supported");
+    };
+    let (host, path) = rest
+        .find('/')
+        .map_or((rest, "/"), |slash| rest.split_at(slash));
+    Ok(Target { secure, host, path })
+}
+
+// server_name is the name the certificate must carry, the host without its port or IPv6 brackets.
+fn server_name(host: &str) -> anyhow::Result<ServerName<'static>> {
+    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    let name = name.trim_start_matches('[').trim_end_matches(']');
+    ServerName::try_from(name.to_string()).with_context(|| format!("server name {name}"))
 }
 
 fn parse_response(raw: &str) -> anyhow::Result<Response> {
@@ -116,16 +184,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn splits_host_and_path() {
+    fn splits_scheme_host_and_path() {
+        let target = |secure, host, path| Target { secure, host, path };
         assert_eq!(
             split_url("http://10.0.0.1:9464/metrics").unwrap(),
-            ("10.0.0.1:9464", "/metrics")
+            target(false, "10.0.0.1:9464", "/metrics")
         );
         assert_eq!(
             split_url("http://127.0.0.1:8001").unwrap(),
-            ("127.0.0.1:8001", "/")
+            target(false, "127.0.0.1:8001", "/")
         );
-        assert!(split_url("https://kubernetes.default.svc/api").is_err());
+        assert_eq!(
+            split_url("https://10.43.0.1:443/api").unwrap(),
+            target(true, "10.43.0.1:443", "/api")
+        );
+        assert!(split_url("ftp://10.0.0.1/").is_err());
+    }
+
+    #[test]
+    fn server_name_drops_the_port_and_brackets() {
+        for (host, name) in [
+            ("10.43.0.1:443", "10.43.0.1"),
+            ("[fd00::1]:443", "fd00::1"),
+            ("kubernetes.default.svc:443", "kubernetes.default.svc"),
+        ] {
+            assert_eq!(server_name(host).unwrap().to_str(), name);
+        }
+    }
+
+    #[test]
+    fn https_without_credentials_sends_nothing() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/", listener.local_addr().unwrap());
+        let error = get(&url, None).unwrap_err().to_string();
+        assert!(error.contains("needs credentials"), "{error}");
     }
 
     #[test]
@@ -150,7 +242,7 @@ mod tests {
             }
         });
         let started = Instant::now();
-        assert!(get(&format!("http://{address}/metrics")).is_err());
+        assert!(get(&format!("http://{address}/metrics"), None).is_err());
         assert!(started.elapsed() < TIMEOUT + Duration::from_millis(500));
     }
 }

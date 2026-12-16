@@ -96,10 +96,5 @@ spec:
               value: {{ $.Values.scaler.logLevel | quote }}
           resources:
             {{- toYaml $.Values.scaler.resources | nindent 12 }}
-        - name: proxy
-          image: {{ $.Values.scaler.proxyImage }}
-          args: ["proxy", "--port=8001", "--address=127.0.0.1"]
-          resources:
-            {{- toYaml $.Values.scaler.proxyResources | nindent 12 }}
 {{- end }}
 {{- end }}

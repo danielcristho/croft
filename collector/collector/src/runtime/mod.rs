@@ -3,6 +3,7 @@
 pub mod ansi;
 pub mod banner;
 pub mod http;
+pub mod kube;
 pub mod logging;
 pub mod serve;
 pub mod signals;

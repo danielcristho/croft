@@ -58,18 +58,7 @@ metadata:
 --collectors-selector    app=croft-collector    croft scale's default
 ```
 
-Each target runs `croft scale` beside a `kubectl proxy` sidecar. `croft scale` reads pods and patches the Deployment's scale through the proxy on `127.0.0.1:8001`, so it speaks plain HTTP and holds no Kubernetes credentials itself:
-
-```yaml
-# templates/scaler.yaml, per target
-containers:
-  - name: scaler
-  - name: proxy
-    image: registry.k8s.io/kubectl:v1.36.4
-    args: ["proxy", "--port=8001", "--address=127.0.0.1"]
-```
-
-The proxy acts with the release's `<release>-scaler` ServiceAccount, bound to a ClusterRole that allows only:
+Each target runs one `croft scale` pod. It reads pods and patches the Deployment's scale through the API server, over TLS, with the release's `<release>-scaler` ServiceAccount. A ClusterRole allows it only:
 
 | Resource | Verbs |
 |---|---|

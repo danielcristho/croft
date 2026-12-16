@@ -27,17 +27,10 @@ collector:
 
 scaler:
   logLevel: info
-  proxyImage: registry.k8s.io/kubectl:v1.36.4
   resources:
     requests:
       cpu: 20m
       memory: 16Mi
     limits:
       memory: 64Mi
-  proxyResources:
-    requests:
-      cpu: 10m
-      memory: 32Mi
-    limits:
-      memory: 128Mi
   targets: []
