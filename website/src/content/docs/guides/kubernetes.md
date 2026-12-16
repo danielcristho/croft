@@ -38,6 +38,10 @@ helm upgrade --install croft oci://ghcr.io/danielcristho/charts/croft -n croft -
 kubectl -n croft logs deploy/croft-scaler-my-api -c scaler -f
 ```
 
+On a three-node cluster with one target, that gives one collector per node and one scaler:
+
+![Terminal recording of helm install with a values file, then kubectl listing the croft-collector DaemonSet, the croft-scaler-web Deployment and their four running pods.](../../../../../assets/croft-install.gif)
+
 Each entry starts its own `croft scale` Deployment. Remove the Deployment's HPA before turning `dryRun` off, or the two will fight over the replica count. An entry can also set `target` (default 0.7), `maxReplicas` (10), `confirmPolls` (2), `interval` (2 s) and `scaleDownWindow` (300 s). `collector.podMonitor.enabled: true` adds a PodMonitor for the Prometheus Operator; `values.yaml` lists the other chart-wide options.
 
 `ci/targets-values.yaml` in the chart is the input CI renders it with, not a list of supported workloads.
