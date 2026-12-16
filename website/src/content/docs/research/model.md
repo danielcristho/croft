@@ -18,8 +18,8 @@ sidebar:
 | `q` | CPU request of one replica, in cores | the Deployment's first container |
 | `ρ` | target utilization | `--target`, 0.7 |
 | `N_max` | replica ceiling | `--max-replicas`, 10 |
-| `p` | polls that must agree before scaling up | `--confirm-polls`, 2 |
-| `W` | scale-down window in polls, `⌈window / Δ⌉` | `--scale-down-window`, 300 s → 150 polls |
+| `n_up` | polls that must agree before scaling up | `--confirm-polls`, 2 |
+| `n_down` | scale-down window in polls, `⌈window / Δ⌉` | `--scale-down-window`, 300 s → 150 polls |
 | `R(t)` | replicas running | the Deployment's `spec.replicas` |
 
 ## 2. Need
@@ -43,19 +43,19 @@ A calibration error in `N` comes from the error in `θ`, not from `k` or `c` alo
 
 ## 3. Scale up
 
-`Confirm` scales up once `p` polls in a row ask for more replicas than run:
+`Confirm` scales up once `n_up` polls in a row ask for more replicas than run:
 
-<img class="equation dark:sl-hidden" src="/equations/scale-up-light.png" width="544" height="28" alt="N(t − j) &gt; R(t − j) for j = 0, …, p − 1 ⇒ R(t + 1) = N(t)" />
-<img class="equation light:sl-hidden" src="/equations/scale-up-dark.png" width="544" height="28" alt="N(t − j) &gt; R(t − j) for j = 0, …, p − 1 ⇒ R(t + 1) = N(t)" />
+<img class="equation dark:sl-hidden" src="/equations/scale-up-light.png" width="563" height="29" alt="N(t − j) &gt; R(t − j) for j = 0, …, n_up − 1 ⇒ R(t + 1) = N(t)" />
+<img class="equation light:sl-hidden" src="/equations/scale-up-dark.png" width="563" height="29" alt="N(t − j) &gt; R(t − j) for j = 0, …, n_up − 1 ⇒ R(t + 1) = N(t)" />
 
-The streak then starts again. One noisy poll scales nothing; the reaction delay is at most `p · Δ` = 4 s plus the time the Deployment takes to start a pod.
+The streak then starts again. One noisy poll scales nothing; the reaction delay is at most `n_up · Δ` = 4 s plus the time the Deployment takes to start a pod.
 
 ## 4. Scale down
 
-`ScaleDown` keeps the last `W` needs and lowers replicas to the highest of them, once the window is full:
+`ScaleDown` keeps the last `n_down` needs and lowers replicas to the highest of them, once the window is full:
 
-<img class="equation dark:sl-hidden" src="/equations/window-maximum-light.png" width="212" height="39" alt="M(t) = the maximum of N(t − j) over 0 ≤ j &lt; W" />
-<img class="equation light:sl-hidden" src="/equations/window-maximum-dark.png" width="212" height="39" alt="M(t) = the maximum of N(t − j) over 0 ≤ j &lt; W" />
+<img class="equation dark:sl-hidden" src="/equations/window-maximum-light.png" width="230" height="39" alt="M(t) = the maximum of N(t − j) over 0 ≤ j &lt; n_down" />
+<img class="equation light:sl-hidden" src="/equations/window-maximum-dark.png" width="230" height="39" alt="M(t) = the maximum of N(t − j) over 0 ≤ j &lt; n_down" />
 
 <img class="equation dark:sl-hidden" src="/equations/scale-down-light.png" width="317" height="28" alt="M(t) &lt; R(t) ⇒ R(t + 1) = M(t)" />
 <img class="equation light:sl-hidden" src="/equations/scale-down-dark.png" width="317" height="28" alt="M(t) &lt; R(t) ⇒ R(t + 1) = M(t)" />
