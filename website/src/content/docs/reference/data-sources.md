@@ -36,7 +36,7 @@ eBPF sees events, which no file keeps: each syscall, each wait for a CPU, each c
 | `gpu-held` | holds a GPU fd with no ioctl in the last 5 s, often busy on mapped queues; also a process that opened the GPU before the collector started |
 | `no-gpu` | holds no GPU fd |
 
-Holding a GPU is not using it: utilization needs NVML (issue #13).
+Holding a GPU is not using it: croft does not read GPU utilization, which needs NVML.
 
 ## Request rate from syscalls
 

@@ -70,9 +70,9 @@ it before relying on it under a new endpoint mix.
 
 ## Current Plan
 
-Open issues #17 to #25 hold the plan: per-service analysis, syscall patterns,
-syscall operands, and a final series of the HPA against croft alone. Read them
-before starting experiment work.
+Open issues #18, #20 to #22, #24 and #25 hold the plan: syscall operands,
+per-service analysis, syscall patterns, and a final series of the HPA against
+croft alone. Read them before starting experiment work.
 
 ## Environment Variables
 
