@@ -161,17 +161,34 @@ values.
 `croft` runs `scale`, `collect`, `top` and the other commands from your own
 machine. Each release ships it for Linux x86-64:
 
+- Download the binary and checksum
+
 ```sh
 curl -LO https://github.com/danielcristho/croft/releases/latest/download/croft-linux-amd64
 curl -LO https://github.com/danielcristho/croft/releases/latest/download/croft-linux-amd64.sha256
+```
+
+- Verify the checksum
+
+```sh
 echo "$(cat croft-linux-amd64.sha256)  croft-linux-amd64" | sha256sum --check
+```
+
+- Install Croft
+
+```sh
 sudo install -m 0755 croft-linux-amd64 /usr/local/bin/croft
+```
+
+- Check the version
+
+```sh
 croft --version
 ```
 
-Replace `latest/download` with `download/vX.Y.Z` for one release. Without root,
-install it to `~/.local/bin` instead. The binary needs glibc 2.34 or newer
-(Ubuntu 22.04, Debian 12, RHEL 9); on an older host, use the Docker image.
+> Replace `latest/download` with `download/vX.Y.Z` for one release. Without root,
+> install it to `~/.local/bin` instead. The binary needs glibc 2.34 or newer
+> (Ubuntu 22.04, Debian 12, RHEL 9); on an older host, use the Docker image.
 
 ### One host with Docker
 
@@ -249,11 +266,13 @@ uv run run.py web --app hotel-reservation --prefix burst-1 --profile burst --pro
 
 ## Development
 
+For local development setup and instructions, you can read [CONTRIBUTING.md](./CONTRIBUTING.md)
+
 ```sh
-just build    # userspace and eBPF program
-just test     # cargo test
-just lint     # fmt --check and clippy
-just fmt      # apply formatting
+just build    
+just test     
+just lint     
+just fmt      
 ```
 
 The collector is Rust on both sides of the kernel boundary: the eBPF programs use
