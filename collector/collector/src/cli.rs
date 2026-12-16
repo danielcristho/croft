@@ -156,9 +156,9 @@ pub struct ScaleArgs {
     /// Seconds of history before scaling down, as the HPA's stabilization window
     #[arg(long, default_value_t = 300)]
     pub scale_down_window: u64,
-    /// Kubernetes API through `kubectl proxy`
-    #[arg(long, default_value = "http://127.0.0.1:8001")]
-    pub api: String,
+    /// Address of a Kubernetes API that needs no credentials. The default is the API server with the pod's service account in a pod, and `kubectl proxy` at http://127.0.0.1:8001 elsewhere
+    #[arg(long)]
+    pub api: Option<String>,
     /// Pods a scale-up may add per period, as the HPA's default policy; 0 sets no cap
     #[arg(long, default_value_t = 0)]
     pub max_step_up: u32,

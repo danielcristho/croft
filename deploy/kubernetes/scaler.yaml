@@ -1,5 +1,5 @@
-# One scaler per Deployment it scales. It reads the collectors' /metrics and patches the Deployment's scale through a
-# kubectl proxy sidecar. The calibration arguments belong to the application: measure them before a run.
+# One scaler per Deployment it scales. It reads the collectors' /metrics and patches the Deployment's scale through the
+# API server, with this ServiceAccount. The calibration arguments belong to the application: measure them before a run.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -74,12 +74,3 @@ spec:
               memory: 16Mi
             limits:
               memory: 64Mi
-        - name: proxy
-          image: registry.k8s.io/kubectl:v1.36.4
-          args: ["proxy", "--port=8001", "--address=127.0.0.1"]
-          resources:
-            requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
-              memory: 128Mi
