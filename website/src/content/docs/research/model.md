@@ -26,21 +26,18 @@ sidebar:
 
 Request rate from the syscall rate:
 
-```text
-λ̂(t) = S(t) / k
-```
+<img class="equation dark:sl-hidden" src="/equations/request-rate-light.png" width="114" height="51" alt="λ̂(t) = S(t) / k" />
+<img class="equation light:sl-hidden" src="/equations/request-rate-dark.png" width="114" height="51" alt="λ̂(t) = S(t) / k" />
 
 Replicas needed to keep each replica at `ρ` of its CPU request:
 
-```text
-N(t) = clamp( ⌈ λ̂(t) · c / (q · ρ) ⌉ , 1 , N_max )
-```
+<img class="equation dark:sl-hidden" src="/equations/need-light.png" width="315" height="60" alt="N(t) = clamp(⌈λ̂(t) · c / (q · ρ)⌉, 1, N_max)" />
+<img class="equation light:sl-hidden" src="/equations/need-dark.png" width="315" height="60" alt="N(t) = clamp(⌈λ̂(t) · c / (q · ρ)⌉, 1, N_max)" />
 
 `k` and `c` only appear as the ratio `θ = c / k`, the CPU seconds per syscall:
 
-```text
-N(t) = clamp( ⌈ S(t) · θ / (q · ρ) ⌉ , 1 , N_max )
-```
+<img class="equation dark:sl-hidden" src="/equations/need-per-syscall-light.png" width="415" height="56" alt="N(t) = clamp(⌈S(t) · θ / (q · ρ)⌉, 1, N_max), with θ = c / k" />
+<img class="equation light:sl-hidden" src="/equations/need-per-syscall-dark.png" width="415" height="56" alt="N(t) = clamp(⌈S(t) · θ / (q · ρ)⌉, 1, N_max), with θ = c / k" />
 
 A calibration error in `N` comes from the error in `θ`, not from `k` or `c` alone.
 
@@ -48,9 +45,8 @@ A calibration error in `N` comes from the error in `θ`, not from `k` or `c` alo
 
 `Confirm` scales up once `p` polls in a row ask for more replicas than run:
 
-```text
-N(t − j) > R(t − j)   for j = 0, …, p − 1   ⇒   R(t + 1) = N(t)
-```
+<img class="equation dark:sl-hidden" src="/equations/scale-up-light.png" width="544" height="28" alt="N(t − j) &gt; R(t − j) for j = 0, …, p − 1 ⇒ R(t + 1) = N(t)" />
+<img class="equation light:sl-hidden" src="/equations/scale-up-dark.png" width="544" height="28" alt="N(t − j) &gt; R(t − j) for j = 0, …, p − 1 ⇒ R(t + 1) = N(t)" />
 
 The streak then starts again. One noisy poll scales nothing; the reaction delay is at most `p · Δ` = 4 s plus the time the Deployment takes to start a pod.
 
@@ -58,10 +54,11 @@ The streak then starts again. One noisy poll scales nothing; the reaction delay 
 
 `ScaleDown` keeps the last `W` needs and lowers replicas to the highest of them, once the window is full:
 
-```text
-M(t) = max_{j < W} N(t − j)
-M(t) < R(t)   ⇒   R(t + 1) = M(t)
-```
+<img class="equation dark:sl-hidden" src="/equations/window-maximum-light.png" width="212" height="39" alt="M(t) = the maximum of N(t − j) over 0 ≤ j &lt; W" />
+<img class="equation light:sl-hidden" src="/equations/window-maximum-dark.png" width="212" height="39" alt="M(t) = the maximum of N(t − j) over 0 ≤ j &lt; W" />
+
+<img class="equation dark:sl-hidden" src="/equations/scale-down-light.png" width="317" height="28" alt="M(t) &lt; R(t) ⇒ R(t + 1) = M(t)" />
+<img class="equation light:sl-hidden" src="/equations/scale-down-dark.png" width="317" height="28" alt="M(t) &lt; R(t) ⇒ R(t + 1) = M(t)" />
 
 This is the HPA's stabilization window. A poll that misses a collector empties the window, since it undercounts `S`. Scale up wins when both fire in one poll.
 
@@ -69,13 +66,17 @@ This is the HPA's stabilization window. A poll that misses a collector empties t
 
 Every 15 s, from the mean CPU use `u` relative to the request:
 
-```text
-R(t + 1) = ⌈ R(t) · u(t) / ρ ⌉      skipped when |u / ρ − 1| ≤ 0.1
-```
+<img class="equation dark:sl-hidden" src="/equations/hpa-light.png" width="464" height="56" alt="R(t + 1) = ⌈R(t) · u(t) / ρ⌉, unless |u(t) / ρ − 1| ≤ 0.1" />
+<img class="equation light:sl-hidden" src="/equations/hpa-dark.png" width="464" height="56" alt="R(t + 1) = ⌈R(t) · u(t) / ρ⌉, unless |u(t) / ρ − 1| ≤ 0.1" />
 
 ## 6. What the model shows
 
-1. **Same sizing rule.** With `u = λ · c / (R · q)`, the HPA's rule becomes `⌈ λ · c / (q · ρ) ⌉`, which is croft's `N`. The two differ in where `λ` comes from and how often it is read, not in how replicas are sized.
+A rate of `λ` requests per second puts a CPU share `u` on `R` replicas. Put into the HPA's rule, it gives croft's `N`:
+
+<img class="equation dark:sl-hidden" src="/equations/same-rule-light.png" width="265" height="54" alt="u = λ · c / (R · q) ⇒ ⌈R · u / ρ⌉ = ⌈λ · c / (q · ρ)⌉" />
+<img class="equation light:sl-hidden" src="/equations/same-rule-dark.png" width="265" height="54" alt="u = λ · c / (R · q) ⇒ ⌈R · u / ρ⌉ = ⌈λ · c / (q · ρ)⌉" />
+
+1. **Same sizing rule.** The two differ in where `λ` comes from and how often it is read, not in how replicas are sized.
 2. **Both see a capped load.** A pod cannot use more CPU than its limit `ℓ` (without a limit, its node's free CPU), so `u ≤ ℓ / q`. `sendto` counts answered requests, so `S` is capped the same way, at about `R · ℓ · k / c`. One decision of either scaler can then grow replicas by at most a factor of `ℓ / (q · ρ)`.
-3. **So croft's lead comes from timing.** It reads the rate every 2 s, from the kernel, while the HPA waits for the metrics API every 15 s. That matches the results: croft reacts in 0–2 s, the HPA in 19–34 s. It does not predict a burst, and a large burst still takes several steps.
-4. **The missing signal is the offered load.** Lifting the cap in point 2 needs a signal that counts requests not yet answered, such as the accept queue (issue #8).
+3. **So croft's lead comes from timing.** It reads the rate every 2 s, from the kernel, while the HPA waits for the metrics API every 15 s. That matches the [results](/research/results/): on the main burst croft first scales after 12.4 s on average, the HPA after 29.7 s. It does not predict a burst, and a large burst still takes several steps.
+4. **The missing signal is the offered load.** Lifting the cap in point 2 needs a signal that counts requests not yet answered, such as the accept queue (issue #11).

@@ -14,3 +14,9 @@
 .sl-markdown-content h4 {
 	font-size: var(--sl-text-base);
 }
+
+/* Equations are PNG files in a light and a dark version, centered and never wider than the text. */
+.sl-markdown-content img.equation {
+	margin-inline: auto;
+	height: auto;
+}
