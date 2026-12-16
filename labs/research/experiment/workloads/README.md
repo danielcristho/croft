@@ -217,7 +217,7 @@ frontend → search → geo
          → profile
 ```
 
-The frontend is limited to 200m and costs 1.6 ms of CPU per request.
+The frontend is limited to 200m and costs 6.18 ms of CPU per request.
 
 The harness checks that the first image of `k8s.yaml` is on every node. The 1.2 GB `deathstarbench/hotel-reservation:0.3.5` is otherwise only pulled where a pod lands.
 

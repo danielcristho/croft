@@ -63,8 +63,8 @@ spec:
             - --namespace=hotel-res
             - --deployment=frontend
             - --syscall=write
-            - --calls-per-request=11.4
-            - --cpu-per-request-ms=1.6
+            - --calls-per-request=11.8
+            - --cpu-per-request-ms=6.18
           env:
             - name: RUST_LOG
               value: info

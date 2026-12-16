@@ -103,8 +103,8 @@
     "health": "/",
     "scaler": {
       "syscall": "writev",
-      "calls_per_request": 4.83,
-      "cpu_per_request_ms": 18.26
+      "calls_per_request": 5.17,
+      "cpu_per_request_ms": 21.22
     },
     "scale": 0.55,
     "services": {
