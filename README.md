@@ -23,25 +23,36 @@ meantime your users wait, and some requests fail.
 
 Croft notices the requests themselves. It counts them in the Linux kernel with
 eBPF, every 2 seconds, and adds the pods they need. Your application does not
-change.
+change, but you first measure what one request costs it.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/hpa-vs-croft-dark.svg">
-    <img src="assets/hpa-vs-croft-light.svg" width="760" alt="On a burst, croft scales up 2.4 times sooner than the HPA. First scale-up: HPA 30 seconds, croft 12 seconds. Time with slow responses: HPA 74 seconds, croft 29 seconds. Failed requests: HPA 19%, croft 7%. Pod time used: croft 1.4 times the HPA.">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hpa-vs-croft-dark.png">
+    <img src="assets/hpa-vs-croft-light.png" width="760" alt="On a burst, croft scales up 2.4 times sooner than the default HPA. First scale-up: HPA 30 seconds, croft 12 seconds. Time with slow responses: HPA 74 seconds, croft 29 seconds. Failed requests: HPA 19%, croft 7%. Pod time used: croft 1.4 times the HPA.">
   </picture>
 </p>
 
-A burst from 10 to 150 requests per second for 120 seconds, ten runs each. A slow
-response is a p95 latency over 500 ms. Croft is faster because it adds more pods
-sooner, so it also uses more pod time. The
-[full results](https://croft-docs.pages.dev/research/results/) have the
-confidence intervals, heavier bursts and a slow ramp, where both kept latency low.
+A burst from 10 to 150 requests per second for 120 seconds on
+[Hotel Reservation](https://github.com/delimitrou/DeathStarBench), ten runs each.
+A slow response is a p95 latency over 500 ms. Croft reacts sooner and runs more
+pods, so it also uses more pod time.
+
+What the chart does not show:
+
+- **The gain is smaller against a tuned HPA.** With a CPU request of half the limit,
+  the HPA first scaled after 22 s instead of 30 s. A lower target and a shorter sync
+  period have not been tested.
+- **Croft does not rescue every application.** On the OpenTelemetry Demo it scaled
+  first in all ten pairs, yet 42% of requests still failed, against 63% with the HPA,
+  and in three pairs the slow period was no shorter.
+- **A slow ramp needs no help.** Both kept latency low, and croft only cost more pods.
+
+The [full results](https://croft-docs.pages.dev/research/results/) have every series,
+with confidence intervals.
 
 > [!IMPORTANT]
-> Croft is experimental and runs in a lab cluster, not in production. These
-> results cover one application, [Hotel Reservation](https://github.com/delimitrou/DeathStarBench),
-> scaled on one worker of a three-node k3s cluster
+> Croft is experimental and runs in a lab cluster, not in production. The results
+> cover three applications, each scaled on one worker of a three-node k3s cluster
 > ([setup](labs/research/experiment/SETUP.md#6-cluster)). Croft reacts to a burst;
 > it does not predict one. See [Limitations](#limitations).
 

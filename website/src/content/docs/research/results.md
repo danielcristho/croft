@@ -21,6 +21,8 @@ The ramp rule (the episode in progress when the SLO breaks) was chosen after see
 
 The frontend of hotel-reservation, with every pod pinned to the same worker of the three-node cluster, CPU request and limit 200m, relaxed probes. The HPA and croft use the same sizing rule at a 70% target; they differ in where the request rate comes from. HPA and croft ran ten times each, interleaved; the other arms five times each, in a second batch right after. Values are the mean over runs with a 95% bootstrap confidence interval in brackets; a single value had no spread.
 
+Runs 1 to 5 of the HPA and croft were repeated. A permutation test showed that the HPA's first scale-up differed between that batch and runs 6 to 10 (p = 0.04), so the first batch is kept out of the tables. It was worse for the HPA: with all 15 runs per arm, the first scale-up would be 32.8 s for the HPA and 12.2 s for croft, and the time over 500 ms 80.9 s and 29.7 s.
+
 ![Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second.](../../../../../assets/burst-response.png)
 
 ### Burst from 10 to 150 req/s for 120 s
@@ -54,6 +56,26 @@ The frontend of hotel-reservation, with every pod pinned to the same worker of t
 
 croft scaled first in every paired run of both. On the ramp neither autoscaler broke the SLO, so croft's earlier start only cost replicas.
 
+### Two more applications
+
+Ten runs per arm, with the same harness and a burst of 120 s.
+
+| Mean [95% CI] | HPA | croft |
+|---|---|---|
+| Online Boutique (6 → 90 req/s): first scale-up (s) | 32.6 [32.3, 32.8] | 4.2 [3.9, 4.6] |
+| Online Boutique: seconds with p95 > 500 ms | 59.1 [56.2, 62.0] | 18.0 [17.1, 18.9] |
+| Online Boutique: failed fraction | 0.00 | 0.00 |
+| Online Boutique: replica-seconds | 1925 [1829, 1994] | 4034 [3857, 4220] |
+| OpenTelemetry Demo (5.5 → 82.5 req/s): first scale-up (s) | 36.0 [30.5, 41.5] | 13.9 [11.8, 15.5] |
+| OpenTelemetry Demo: seconds with p95 > 500 ms | 106.4 [96.2, 115.1] | 83.5 [68.5, 99.3] |
+| OpenTelemetry Demo: failed fraction | 0.63 [0.53, 0.73] | 0.42 [0.27, 0.58] |
+| OpenTelemetry Demo: replica-seconds | 1889 [1781, 1985] | 4037 [3881, 4193] |
+
+croft scaled first in every pair of runs, and used about 2.1× the HPA's replica-seconds on both.
+
+- On Online Boutique it overshot: it peaked at 8.8 replicas on average, against 3.3 for the HPA.
+- On the OpenTelemetry Demo the reaction came earlier but the service did not recover in every run. The time over 500 ms was shorter in 7 of 10 pairs and the failed fraction lower in 9 of 10. Its database runs one fixed replica and came close to its CPU limit, so this series measures the autoscaler and a backend limit together.
+
 ### Which signal follows the load
 
 On the frontend, over the 20 HPA and croft runs (the collector runs in both):
@@ -70,7 +92,7 @@ On one saturated replica the `write` rate gives 31.0 req/s and CPU use gives 32.
 
 Across 45 services of hotel-reservation, Online Boutique and the OpenTelemetry Demo, 15 have a syscall rate that follows the answered load (r ≥ 0.8, at least a twofold rise): gateways, business services on the request path, and caches. memcached makes one `sendmsg` per request. Databases behind the caches and support services such as consul do not follow the load. In the 15 that do, background activity is 0.33 of the syscall rate at low load and 0.64 of CPU use. Online Boutique and the OpenTelemetry Demo have one run each here; in the OpenTelemetry Demo run the frontend stopped answering about 60 s into the burst.
 
-The autoscaling comparison covers one application, scaled on one of the three nodes, so it does not show scaling across nodes of different speed. A lower HPA target and a shorter sync period have not been run. The collector costs about 0.11–0.15 cores per node and does not measurably raise the frontend's CPU per request (issue #71).
+The autoscaling comparison covers three applications, each scaled on one of the three nodes, so it does not show scaling across nodes of different speed. A lower HPA target and a shorter sync period have not been run. The collector costs about 0.11–0.15 cores per node and does not measurably raise the frontend's CPU per request (issue #71).
 
 ## Calibration
 
@@ -80,7 +102,7 @@ The lab webapp costs 45–58 ms of CPU per request. Node calibration gives 38–
 
 - The calibrated syscall counts answered requests, so a saturated pod shows its capacity, not the offered load. The missing signal is the queue of connections waiting to be accepted (issue #11).
 - `runqueue_s` fires with `sendto` and PSI on bursts (0.1–2.3 s) and tracks throttling per pod, but climbs with the pod count, so it does not size a burst.
-- The comparison above covers hotel-reservation. The Online Boutique series is running; the OpenTelemetry Demo still needs a burst its frontend survives (issue #24).
+- The burst on the OpenTelemetry Demo also overloads its database, so a load that only its frontend limits is still to be tested (issue #24).
 
 ## Notebooks
 
