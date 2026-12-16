@@ -109,6 +109,9 @@ frontend pinned to one node, collector `croft-collector:operands`. Five
 repetitions of four arms, interleaved, on 2026-11-29/30. Scored with
 `run.py compare --prefix main-`.
 
+The HPA and croft runs of this batch were repeated on 2026-12-13 after a batch
+effect in the HPA (p = 0.04). The published tables are on the website results page.
+
 | Mean ± sd, n=5 | static, 7 pods | HPA | croft | croft-step |
 |---|---|---|---|---|
 | first scale-up after the burst | – | 39.0 ± 6.4 s | 11.7 ± 0.9 s | 13.2 ± 2.8 s |
@@ -139,7 +142,8 @@ Limits, to state with any claim from this table:
 - The HPA runs at its defaults: a 70% target, request equal to limit, no
   `behavior`. One tuning has been run (`hpa-burstable`, below); a lower target
   and the HPA's sync period have not.
-- One application, one step-shaped burst, one node, n=5.
+- One application, one step-shaped burst, n=5, with the frontend pinned to one
+  worker of the three-node cluster.
 - The collector costs about 0.11–0.15 cores per node and does not measurably
   raise the frontend's CPU per request (issue #71). It is the same in every arm.
 - One run with the HPA also scaling `rate` (`ar-none-1`, n=1) spent 93 s over

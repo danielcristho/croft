@@ -9,3 +9,8 @@
 	--sl-color-accent: #c24e00;
 	--sl-color-accent-high: #5a2400;
 }
+
+/* The command reference has one h4 per option, so they stay near the size of the text. */
+.sl-markdown-content h4 {
+	font-size: var(--sl-text-base);
+}

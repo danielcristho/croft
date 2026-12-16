@@ -7,6 +7,8 @@ sidebar:
 
 `labs/k3s-cluster` is an Ansible playbook that provisions a multi-node k3s cluster, GPU nodes included, for the collector and the workloads it observes.
 
+The [results](/research/results/) come from a cluster of three nodes: a control plane, which also runs the load generator, and two workers. The harness pins the frontend under test to one worker.
+
 ## Requirements
 
 - On the machine running Ansible: `ansible-core` (`uv tool install ansible-core`).
