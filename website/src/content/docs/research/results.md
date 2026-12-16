@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Measured on the three-node [lab cluster](/guides/lab-cluster/) with the [burst harness](/guides/experiments/), against the HPA at a 70% CPU target.
+Measured on the three-node [lab cluster](/guides/lab-cluster/) with the [burst harness](/guides/experiments/), against the HPA at a 70% CPU target. The comparison of the HPA with croft pins the scaled frontend to one worker; the CPU heterogeneity row compares all three nodes.
 
 | Load | Result |
 |---|---|
@@ -19,7 +19,7 @@ The ramp rule (the episode in progress when the SLO breaks) was chosen after see
 
 ## HPA against croft on hotel-reservation
 
-The frontend of hotel-reservation, pinned to one node, CPU request and limit 200m, relaxed probes. The HPA and croft use the same sizing rule at a 70% target; they differ in where the request rate comes from. HPA and croft ran ten times each, interleaved; the other arms five times each, in a second batch right after. Values are the mean over runs with a 95% bootstrap confidence interval in brackets; a single value had no spread.
+The frontend of hotel-reservation, with every pod pinned to the same worker of the three-node cluster, CPU request and limit 200m, relaxed probes. The HPA and croft use the same sizing rule at a 70% target; they differ in where the request rate comes from. HPA and croft ran ten times each, interleaved; the other arms five times each, in a second batch right after. Values are the mean over runs with a 95% bootstrap confidence interval in brackets; a single value had no spread.
 
 ![Median p95 latency and ready pods of ten HPA runs and ten croft runs during a burst from 10 to 150 requests per second.](../../../../../assets/burst-response.png)
 
@@ -70,7 +70,7 @@ On one saturated replica the `write` rate gives 31.0 req/s and CPU use gives 32.
 
 Across 45 services of hotel-reservation, Online Boutique and the OpenTelemetry Demo, 15 have a syscall rate that follows the answered load (r ≥ 0.8, at least a twofold rise): gateways, business services on the request path, and caches. memcached makes one `sendmsg` per request. Databases behind the caches and support services such as consul do not follow the load. In the 15 that do, background activity is 0.33 of the syscall rate at low load and 0.64 of CPU use. Online Boutique and the OpenTelemetry Demo have one run each here; in the OpenTelemetry Demo run the frontend stopped answering about 60 s into the burst.
 
-These runs cover one application for the autoscaling comparison and one node. A lower HPA target and a shorter sync period have not been run. The collector costs about 0.11–0.15 cores per node and does not measurably raise the frontend's CPU per request (issue #71).
+The autoscaling comparison covers one application, scaled on one of the three nodes, so it does not show scaling across nodes of different speed. A lower HPA target and a shorter sync period have not been run. The collector costs about 0.11–0.15 cores per node and does not measurably raise the frontend's CPU per request (issue #71).
 
 ## Calibration
 

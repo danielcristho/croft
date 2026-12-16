@@ -20,7 +20,7 @@ hero:
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
 :::note[Status]
-Croft is experimental and runs in a lab cluster, not in production. The comparison of `croft scale` with the HPA is still running, so this project does not yet claim an improvement.
+Croft is experimental and runs in a lab cluster, not in production. In the [comparison with the HPA](/research/results/), `croft scale` reacted earlier and, on a burst, kept p95 latency over 500 ms for less time, at the cost of more replicas. It covers one application, scaled on one worker of a three-node cluster.
 :::
 
 <CardGrid>

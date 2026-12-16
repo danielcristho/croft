@@ -139,7 +139,8 @@ Limits, to state with any claim from this table:
 - The HPA runs at its defaults: a 70% target, request equal to limit, no
   `behavior`. One tuning has been run (`hpa-burstable`, below); a lower target
   and the HPA's sync period have not.
-- One application, one step-shaped burst, one node, n=5.
+- One application, one step-shaped burst, n=5, with the frontend pinned to one
+  worker of the three-node cluster.
 - The collector costs about 0.11–0.15 cores per node and does not measurably
   raise the frontend's CPU per request (issue #71). It is the same in every arm.
 - One run with the HPA also scaling `rate` (`ar-none-1`, n=1) spent 93 s over

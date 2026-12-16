@@ -8,6 +8,16 @@ Follow these steps and note these guidelines to begin contributing:
 3. A good way to start is an issue labelled `good first issue`. These describe
    what should change and where; if something is unclear, ask on the issue.
 
+You do not need to write Rust to help:
+
+- try croft on your own cluster, and report what worked and what did not
+- fix or clarify the documentation, or write a tutorial
+- share the calibration of an application you measured
+- answer questions on the issues
+
+Issues labelled `backlog` are planned for later. Ask on the issue before you start
+on one, so you do not build something that cannot be merged yet.
+
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ---
@@ -17,7 +27,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Pipeline
 
 croft reads what processes do in the kernel and decides when to scale. The
-scaler is built for Kubernetes and not yet validated against the HPA; Docker
+scaler is built for Kubernetes and compared with the HPA in a lab cluster; Docker
 Swarm and Nomad are not built.
 
 <p align="center">
@@ -70,7 +80,7 @@ croft/
 | `/proc` and cgroup | `/proc` adds identity, framework, CPU, memory, I/O and network per process; cgroup v2 adds CPU, throttling, memory and PSI per container |
 | Dataset row | one JSON line per process in `/var/lib/croft/croft-dataset.jsonl`, rotated hourly into zstd segments beside it |
 
-The README's [What it reads](README.md#what-it-reads) table lists every tracepoint and file the collector reads.
+The [data sources](website/src/content/docs/reference/data-sources.md) page lists every tracepoint and file the collector reads.
 
 - `collector-ebpf/src/` holds the programs attached to the tracepoints
   (`syscalls.rs`, `gpu.rs`, and `exit.rs`, which clears a process's state when it

@@ -145,7 +145,7 @@ The frontend is pinned to one worker node with `--node`. The scheduler places th
 
 ## 6. Cluster
 
-k3s v1.36.4 with containerd 2.3.4.
+Three nodes with k3s v1.36.4 and containerd 2.3.4. The frontend under test is pinned to one worker, the other services may run on any node.
 
 | Role | CPU | Memory | Kernel | OS |
 |---|---:|---:|---|---|
