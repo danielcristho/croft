@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use croft in your research, please cite it as below."
+type: software
+title: "Croft: Kubernetes autoscaling that reacts to eBPF kernel signals"
+abstract: >-
+  Croft counts the requests a container receives through the syscalls it makes,
+  read in the Linux kernel with eBPF every 2 seconds, and sets the replica count
+  of a Kubernetes Deployment from that rate. It also records per-container kernel
+  signals as a dataset for offline analysis.
+authors:
+  - family-names: Pepuho
+    given-names: Daniel
+    alias: danielcristho
+  - family-names: Agit
+    given-names: "David Ochieng'"
+    alias: Agitdavid
+version: 0.7.0 # x-release-please-version
+license: Apache-2.0
+repository-code: "https://github.com/danielcristho/croft"
+url: "https://croft-docs.pages.dev"
+keywords:
+  - Kubernetes
+  - autoscaling
+  - eBPF
+  - horizontal pod autoscaler
+  - Rust
