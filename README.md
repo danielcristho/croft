@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/croft-logo.svg" width="96" alt="Croft logo" />
+<img src="assets/croft-logo.svg" width="160" alt="Croft logo" />
 
 # Croft
 
@@ -24,6 +24,17 @@ meantime your users wait, and some requests fail.
 Croft notices the requests themselves. It counts them in the Linux kernel with
 eBPF, every 2 seconds, and adds the pods they need. Your application does not
 change, but you first measure what one request costs it.
+
+## Why croft
+
+- **It reacts to requests, not to CPU.** The syscall rate rises with the first
+  extra request; CPU use and its metrics pipeline follow seconds later.
+- **Your application stays as it is.** No SDK, sidecar or exporter in your pods,
+  only one calibration of what a request costs.
+- **You see what each container asks of the kernel.** `croft top` shows it live,
+  and the collector keeps it as a dataset you can analyse later.
+- **Every claim comes with its numbers.** Each run records the collector it ran
+  beside, and the results report confidence intervals and where croft did not help.
 
 <p align="center">
   <picture>
@@ -304,6 +315,20 @@ Questions, bug reports, documentation and code are all welcome. Start with a
 - [Governance](GOVERNANCE.md) and [maintainers](MAINTAINERS.md)
 - [Security policy](SECURITY.md)
 - [Roadmap](ROADMAP.md)
+
+## Citing croft
+
+If you use croft in your research, please cite it. GitHub's **Cite this repository**
+button gives the same entry from [CITATION.cff](CITATION.cff).
+
+```bibtex
+@software{croft,
+  author  = {Pepuho, Daniel and Agit, David Ochieng'},
+  title   = {Croft: Kubernetes autoscaling that reacts to eBPF kernel signals},
+  url     = {https://github.com/danielcristho/croft},
+  license = {Apache-2.0}
+}
+```
 
 ## License
 
