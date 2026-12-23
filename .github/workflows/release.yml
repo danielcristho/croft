@@ -20,7 +20,7 @@ jobs:
       pr: ${{ steps.release.outputs.pr }}
     steps:
       - id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
 
   # Swaps the release body for GitHub's notes: each PR with its author, and new contributors. CHANGELOG.md keeps the grouped list.
   notes:
@@ -116,7 +116,7 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
       - env:
           TAG: ${{ needs.release-please.outputs.tag_name }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
