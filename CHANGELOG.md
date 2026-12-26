@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/danielcristho/croft/compare/v0.7.0...v0.7.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **experiment:** delete target HPAs after runs and record active HPAs ([#145](https://github.com/danielcristho/croft/issues/145)) ([a834bf1](https://github.com/danielcristho/croft/commit/a834bf17d08b812f1b402839c1074be8f42f9502))
+
 ## [0.7.0](https://github.com/danielcristho/croft/compare/v0.6.0...v0.7.0) (2026-12-16)
 
 
