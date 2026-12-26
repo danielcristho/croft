@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "collector"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "aya",
@@ -362,14 +362,14 @@ dependencies = [
 
 [[package]]
 name = "collector-common"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aya",
 ]
 
 [[package]]
 name = "collector-ebpf"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aya-ebpf",
  "aya-log-ebpf",
