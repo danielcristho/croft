@@ -39,8 +39,20 @@ def deploy(app: App, replicas: int | None, node: str | None = None, probes: str 
     linkerd.set_mesh(app, mesh)
     for target in targets:
         prepare(target, target.static_replicas(replicas), node, probes, hpa, cpu_request if target is app else None)
+    delete_hpas([app.target(name) for name in app.targets if name not in also])
     wait_for_ingress(app)
     check_request_path(app)
+
+
+def active_hpas(namespace: str) -> list[str]:
+    """HPA names present in the namespace."""
+    return sorted(item["metadata"]["name"] for item in kube.get("hpa", namespace)["items"])
+
+
+def delete_hpas(targets: list[App]) -> None:
+    """Deletes HPAs for the given deployments so none outlives its run."""
+    for target in targets:
+        kube.kubectl("delete", "hpa", target.deployment, "-n", target.namespace, "--ignore-not-found")
 
 # prepare pins one scaled Deployment, restarts it at its replicas and, for an HPA run, gives it a new HPA.
 def prepare(app: App, replicas: int | None, node: str | None, probes: str = "default", hpa: bool = True,
@@ -326,6 +338,7 @@ def run_profile(app: App, prefix: str, name: str, scale: float, warmup: int, coo
         if warmup:
             rps.run(app.host, endpoints, Profile("constant", warmup, rps=WARMUP_RPS), None, run=run_id, users=app.users(mix))
         containers = live_containers(targets)
+        hpas = active_hpas(app.namespace)
         start_ms = records.now_ms()
         rps.run(app.host, endpoints, profile, directory / "workload.csv", directory / "endpoints.csv", run=run_id,
                 users=app.users(mix))
@@ -333,13 +346,16 @@ def run_profile(app: App, prefix: str, name: str, scale: float, warmup: int, coo
     finally:
         # A failed run keeps the scaler's log too, since it shows what croft decided before the failure.
         # Every scaler stops even when a log cannot be read, since one left running would scale the next run.
-        if with_scaler:
-            try:
-                for target in targets:
-                    scaler.save_log(target, directory / f"scaler{target.suffix}.log")
-            finally:
-                for target in targets:
-                    scaler.stop(target)
+        try:
+            if with_scaler:
+                try:
+                    for target in targets:
+                        scaler.save_log(target, directory / f"scaler{target.suffix}.log")
+                finally:
+                    for target in targets:
+                        scaler.stop(target)
+        finally:
+            delete_hpas(targets[1:])
     containers |= live_containers(targets)
     recorded = {target.deployment: recorded_pods(target, deployed_ms) for target in targets}
     for pods_seen in recorded.values():
@@ -370,6 +386,7 @@ def run_profile(app: App, prefix: str, name: str, scale: float, warmup: int, coo
         "cpu_request": HPA_ARMS.get(arm),
         "targets": [target.deployment for target in targets],
         "target_replicas": {target.deployment: target.static_replicas(replicas) for target in targets[1:]},
+        "hpas": hpas,
         "mesh": recorded_mesh,
         "concurrent": concurrent,
         "collector": scaler.collector(),
